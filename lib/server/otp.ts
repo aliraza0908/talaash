@@ -9,7 +9,7 @@ const MAX_ATTEMPTS = 5;
 const RESEND_COOLDOWN_MS = 60 * 1000;
 
 /** Create + email a fresh 6-digit code. Rate limited to 1 per minute per email. */
-export async function issueOtp(email: string, purpose: "signup" | "login" | "reset" = "signup") {
+export async function issueOtp(email: string, purpose: "signup" | "login" | "reset" | "delete" = "signup") {
   await connectDb();
   const normalized = email.toLowerCase();
   const recent = await OtpCode.findOne({ email: normalized, purpose }).sort({ createdAt: -1 });
@@ -25,7 +25,7 @@ export async function issueOtp(email: string, purpose: "signup" | "login" | "res
 }
 
 /** Verify a code: hashed at rest, 10-minute expiry, max 5 attempts, single use. */
-export async function verifyOtp(email: string, code: string, purpose: "signup" | "login" | "reset" = "signup") {
+export async function verifyOtp(email: string, code: string, purpose: "signup" | "login" | "reset" | "delete" = "signup") {
   await connectDb();
   const normalized = email.toLowerCase();
   const record = await OtpCode.findOne({ email: normalized, purpose }).sort({ createdAt: -1 });

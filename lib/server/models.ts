@@ -124,7 +124,7 @@ userSchema.index({ "affiliations.companyId": 1 });
 const otpSchema = new Schema({
   email: { type: String, required: true, lowercase: true, index: true },
   codeHash: { type: String, required: true },
-  purpose: { type: String, enum: ["signup", "login", "reset"], default: "signup" },
+  purpose: { type: String, enum: ["signup", "login", "reset", "delete"], default: "signup" },
   attempts: { type: Number, default: 0 },
   expiresAt: { type: Date, required: true, index: { expireAfterSeconds: 0 } },
 }, { timestamps: true });

@@ -179,7 +179,7 @@ export default function AccountMenu({
             <MessageCircle className="h-4 w-4" /> Messages
           </Link>
           <Link
-            href="/profile"
+            href="/settings"
             onClick={() => setOpen(false)}
             className="flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50"
           >

@@ -109,21 +109,26 @@ function greeting(name?: string | null) {
 
 // ---------------------------------------------------------------- OTP
 
-export function otpEmail(code: string, purpose: "signup" | "login" | "reset"): EmailContent {
+export function otpEmail(code: string, purpose: "signup" | "login" | "reset" | "delete"): EmailContent {
   const reset = purpose === "reset";
-  const subject = reset ? "Your Talaash password reset code" : "Your Talaash verification code";
-  const heading = reset ? "Reset your Talaash password" : "Verify your Talaash account";
+  const deletion = purpose === "delete";
+  const subject = deletion ? "Your Talaash account deletion code" : reset ? "Your Talaash password reset code" : "Your Talaash verification code";
+  const heading = deletion ? "Confirm permanent account deletion" : reset ? "Reset your Talaash password" : "Verify your Talaash account";
   const digits = code.split("").map((d) =>
     `<td style="width:46px;height:56px;border:2px solid ${BORDER};border-radius:12px;background:#fbf9f4;text-align:center;font-size:28px;font-weight:800;color:${PLUM}">${escapeHtml(d)}</td>`,
   ).join('<td style="width:8px"></td>');
   const bodyHtml =
-    p(reset
-      ? "Use this code to set a new password for your Talaash account:"
-      : "Welcome to Talaash. Use this code to verify your email and activate your account:") +
+    p(deletion
+      ? "Use this code to permanently delete your Talaash account and all of your data. This cannot be undone:"
+      : reset
+        ? "Use this code to set a new password for your Talaash account:"
+        : "Welcome to Talaash. Use this code to verify your email and activate your account:") +
     `<table role="presentation" cellpadding="0" cellspacing="0" style="margin:6px 0 18px"><tr>${digits}</tr></table>` +
-    p(`This code expires in <strong>10 minutes</strong>. ${reset
-      ? "If you did not request a password reset, ignore this email — your password will not change."
-      : "If you did not create a Talaash account, ignore this email."}`) +
+    p(`This code expires in <strong>10 minutes</strong>. ${deletion
+      ? "If you did not request account deletion, ignore this email and change your password — your account will not be deleted."
+      : reset
+        ? "If you did not request a password reset, ignore this email — your password will not change."
+        : "If you did not create a Talaash account, ignore this email."}`) +
     p("Never share this code with anyone. Talaash will never ask for it by phone or message.");
   return {
     subject,

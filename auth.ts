@@ -32,7 +32,14 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
   ],
   callbacks: {
     async jwt({ token, user }) {
-      if (user) { token.id = user.id; token.role = (user as { role?: string }).role; }
+      if (user) { token.id = user.id; token.role = (user as { role?: string }).role; return token; }
+      // A deleted (or banned) account's token dies immediately, even if
+      // the browser still holds the cookie after permanent deletion.
+      if (token.id) {
+        await connectDb();
+        const alive = await User.exists({ _id: token.id, banned: { $ne: true } });
+        if (!alive) return null;
+      }
       return token;
     },
     async session({ session, token }) {

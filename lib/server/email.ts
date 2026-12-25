@@ -42,7 +42,7 @@ export async function sendTemplated(to: string, content: EmailContent) {
 export async function sendOtpEmail(
   to: string,
   code: string,
-  purpose: "signup" | "login" | "reset" = "signup",
+  purpose: "signup" | "login" | "reset" | "delete" = "signup",
 ) {
   return sendTemplated(to, otpEmail(code, purpose));
 }
