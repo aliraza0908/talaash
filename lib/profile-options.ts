@@ -4,10 +4,10 @@
 // on the server. A university domain here means: a student email ending
 // in that domain proves the institute (email-domain verification).
 
-export type University = { name: string; domain?: string };
+export type University = { name: string; domain?: string; domains?: string[] };
 
 export const UNIVERSITIES: University[] = [
-  { name: "COMSATS University Islamabad — Sahiwal Campus", domain: "comsats.edu.pk" },
+  { name: "COMSATS University Islamabad — Sahiwal Campus", domain: "comsats.edu.pk", domains: ["cuisahiwal.edu.pk"] },
   { name: "COMSATS University Islamabad — Islamabad Campus", domain: "comsats.edu.pk" },
   { name: "COMSATS University Islamabad — Lahore Campus", domain: "comsats.edu.pk" },
   { name: "COMSATS University Islamabad — Abbottabad Campus", domain: "comsats.edu.pk" },
@@ -209,8 +209,10 @@ export function universityForEmail(email: string): University | null {
   const domain = (email.split("@")[1] || "").toLowerCase();
   if (!domain) return null;
   return (
-    UNIVERSITIES.find(
-      (u) => u.domain && (domain === u.domain || domain.endsWith(`.${u.domain}`)),
+    UNIVERSITIES.find((u) =>
+      [u.domain, ...(u.domains || [])].some(
+        (d) => d && (domain === d || domain.endsWith(`.${d}`)),
+      ),
     ) || null
   );
 }
@@ -220,7 +222,7 @@ export function instituteMatchesEmail(institute: string, email: string): boolean
   const match = universityForEmail(email);
   if (!match) return false;
   const chosen = UNIVERSITIES.find((u) => u.name === institute);
-  return Boolean(chosen?.domain && chosen.domain === match.domain);
+  return Boolean(chosen && (chosen.domain === match.domain || (chosen.domains || []).some((d) => match.domain === d || (match.domains || []).includes(d)) || chosen.name === match.name));
 }
 
 /**
