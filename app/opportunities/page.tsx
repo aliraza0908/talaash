@@ -28,7 +28,8 @@ export default function OpportunitiesPage() {
   const [province, setProvince] = useState("");
   const [freeOnly, setFreeOnly] = useState(false);
   const [stipendOnly, setStipendOnly] = useState(false);
-  const [sortBy, setSortBy] = useState("deadline");
+  const [sortBy, setSortBy] = useState("for_you");
+  const [profilePrompt, setProfilePrompt] = useState<any>(null);
   const [form, setForm] = useState<any>({ type: "internship", title: "", description: "", organization: "", deadline: "", fee_pkr: 0, stipend_pkr: "", external_url: "", source_url: "", eligibility: { gender: "all", province: "", city: "", min_cgpa: "", degree: "", min_semester: "", max_semester: "" } });
 
   const load = useCallback(async () => {
@@ -41,7 +42,7 @@ export default function OpportunitiesPage() {
       if (stipendOnly) q.set("stipend", "1");
       const r = await fetch(`/api/opportunities?${q}`, { cache: "no-store" });
       const d = await r.json(); if (!r.ok) throw new Error(d.error || "Could not load.");
-      setItems(d.opportunities || []); setReports(d.reports || []); setIsAdmin(Boolean(d.is_admin)); if (d.prefs) setPrefs(d.prefs); setError("");
+      setItems(d.opportunities || []); setReports(d.reports || []); setIsAdmin(Boolean(d.is_admin)); if (d.prefs) setPrefs(d.prefs); setProfilePrompt(d.profile_prompt || null); setError("");
       const ra = await fetch("/api/opportunities?scope=applications", { cache: "no-store" });
       if (ra.ok) { const da = await ra.json(); setReceived(da.received || []); setMyApps(da.mine || []); }
     } catch (e: any) { setError(e.message); }
@@ -61,7 +62,7 @@ export default function OpportunitiesPage() {
 
   const visibleItems = items
     .filter((o) => tracker === "all" ? !o.dismissed : tracker === "saved" ? o.saved : tracker === "applied" ? o.applied : o.recommended && !o.dismissed)
-    .sort((a, b) => sortBy === "newest" ? String(b.created_at || "").localeCompare(String(a.created_at || "")) : sortBy === "stipend" ? (b.stipend_pkr || 0) - (a.stipend_pkr || 0) : String(a.deadline).localeCompare(String(b.deadline)));
+    .sort((a, b) => sortBy === "newest" ? String(b.created_at || "").localeCompare(String(a.created_at || "")) : sortBy === "stipend" ? (b.stipend_pkr || 0) - (a.stipend_pkr || 0) : sortBy === "for_you" ? (b.match_score || 0) - (a.match_score || 0) || String(a.deadline).localeCompare(String(b.deadline)) : String(a.deadline).localeCompare(String(b.deadline)));
   const savedCount = items.filter((o) => o.saved).length;
   const appliedCount = myApps.length || items.filter((o) => o.applied).length;
 
@@ -73,6 +74,14 @@ export default function OpportunitiesPage() {
       <div className="mt-4 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm font-medium text-amber-900">
         ⚠️ Never pay for an internship or scholarship. If anyone asks for money, report the post — it is not allowed on Talaash.
       </div>
+      {profilePrompt && (
+        <div className="mt-4 rounded-xl border border-[#deddd8] bg-white p-4 shadow-sm">
+          <div className="flex items-center justify-between gap-3"><strong className="text-sm">Your profile is {profilePrompt.percent}% complete</strong><span className="text-xs font-bold text-[#756548]">{profilePrompt.done} of {profilePrompt.total}</span></div>
+          <div className="mt-2 h-2 overflow-hidden rounded-full bg-[#efeee9]"><div className="h-full rounded-full bg-[#756548]" style={{ width: `${profilePrompt.percent}%` }} /></div>
+          <p className="mt-2 text-sm text-neutral-600">Companies see your profile as your CV. Next: {profilePrompt.next?.label}. Still missing: {profilePrompt.missing.join(", ").toLowerCase()}.</p>
+          <a href="/profile" className="mt-3 inline-block rounded-full bg-[#403653] px-4 py-2 text-sm font-bold text-white">Complete my profile</a>
+        </div>
+      )}
       {error && <p className="mt-4 rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p>}
       {notice && <p className="mt-4 rounded-lg bg-green-50 p-3 text-sm text-green-800">{notice}</p>}
 
@@ -96,6 +105,7 @@ export default function OpportunitiesPage() {
           {PROVINCES.filter(Boolean).map((prov) => <option key={prov} value={prov}>{prov}</option>)}
         </select>
         <select value={sortBy} onChange={(e) => setSortBy(e.target.value)} aria-label="Sort opportunities" className="rounded-lg border bg-white p-2.5 text-sm">
+          <option value="for_you">For you — field, semester, university first</option>
           <option value="deadline">Deadline soonest</option>
           <option value="newest">Newest first</option>
           <option value="stipend">Highest stipend</option>
@@ -118,6 +128,7 @@ export default function OpportunitiesPage() {
             </div>
             <h2 className="mt-3 text-xl font-bold"><button type="button" onClick={() => setDetail(o)} className="text-left hover:underline">{o.title}</button>{o.recommended && <span className="ml-2 align-middle rounded-full bg-[#eef4e8] px-2.5 py-1 text-[11px] font-bold text-[#2f5d3a]">Recommended for you</span>}</h2>
             <p className="text-sm text-neutral-500">{o.organization || o.poster?.name} · {o.applications_count} application{o.applications_count === 1 ? "" : "s"}</p>
+            {o.match_reasons?.length > 0 && <div className="mt-2 flex flex-wrap gap-1.5">{o.match_reasons.map((r: string) => <span key={r} className="rounded-full bg-[#eef4e8] px-2.5 py-1 text-[11px] font-bold text-[#2f5d3a]">{r}</span>)}</div>}
             <p className="mt-2 whitespace-pre-wrap text-sm">{o.description}</p>
             <div className="mt-3 rounded-lg bg-neutral-50 p-3 text-sm">
               <strong>Eligibility — check before you apply:</strong>
@@ -142,6 +153,7 @@ export default function OpportunitiesPage() {
                   className="rounded-full bg-[#403653] px-5 py-2 text-sm font-semibold text-white disabled:opacity-50">
                   {o.applied ? "Applied ✓" : "Apply with my Talaash profile"}
                 </button>)}
+              {prefs.whatsapp_reminders && o.saved && !o.applied && !o.expired && <a href={`https://wa.me/?text=${encodeURIComponent(`Reminder: "${o.title}" on Talaash closes on ${new Date(o.deadline).toLocaleDateString()}. Apply: https://talaash.microx.tech/opportunities`)}`} target="_blank" rel="noreferrer" className="rounded-full bg-[#e7f6ec] px-4 py-2 text-sm font-semibold text-[#1d6b3a]">WhatsApp reminder to myself</a>}
               {o.external_url && <a href={o.external_url} target="_blank" rel="noreferrer" className="rounded-full bg-neutral-100 px-5 py-2 text-sm">Official link</a>}
               <button onClick={() => { const reason = prompt("Why are you reporting this opportunity?"); if (reason) act({ action: "report", opportunity_id: o.id, reason }); }}
                 className="rounded-full bg-red-50 px-5 py-2 text-sm text-red-700">Report</button>
@@ -177,8 +189,31 @@ export default function OpportunitiesPage() {
         </section>
       )}
       {myApps.length > 0 && (
-        <section className="mt-10"><h2 className="text-xl font-bold">My tracker — applications</h2>
-          {myApps.map((a) => <p key={a.id} className="mt-2 rounded-lg bg-neutral-50 p-3 text-sm">{a.opportunity?.title} — <span className="capitalize font-semibold">{a.status}</span></p>)}
+        <section className="mt-10"><h2 className="text-xl font-bold">My tracker — where each application has reached</h2>
+          {myApps.map((a) => {
+            const steps = ["applied", "viewed", "shortlisted", a.status === "rejected" ? "rejected" : "accepted"];
+            const reached = new Set((a.status_history || []).map((h: any) => h.status));
+            if (a.status === "accepted" || a.status === "rejected") reached.add(a.status);
+            const when = (st: string) => { const h = (a.status_history || []).find((x: any) => x.status === st); return h?.at ? new Date(h.at).toLocaleDateString() : ""; };
+            return (
+              <div key={a.id} className="mt-3 rounded-2xl border bg-white p-4 shadow-sm">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <strong className="text-sm">{a.opportunity?.title}</strong>
+                  <span className={`rounded-full px-3 py-1 text-xs font-bold capitalize ${a.status === "accepted" ? "bg-green-100 text-green-800" : a.status === "rejected" ? "bg-red-100 text-red-700" : a.status === "shortlisted" ? "bg-blue-100 text-blue-800" : "bg-neutral-100 text-neutral-700"}`}>{a.status === "viewed" ? "Viewed by company" : a.status}</span>
+                </div>
+                <p className="mt-1 text-xs text-neutral-500">{[a.opportunity?.organization, a.opportunity?.deadline ? `Deadline ${new Date(a.opportunity.deadline).toLocaleDateString()}` : ""].filter(Boolean).join(" · ")}</p>
+                <ol className="mt-3 flex flex-wrap items-center gap-y-2">
+                  {steps.map((st, i) => (
+                    <li key={st} className="flex items-center">
+                      <span className={`flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-bold capitalize ${reached.has(st) ? st === "rejected" ? "bg-red-600 text-white" : "bg-[#2f5d3a] text-white" : "bg-neutral-100 text-neutral-400"}`}>{reached.has(st) ? "✓ " : ""}{st === "viewed" ? "Viewed" : st}{when(st) ? ` · ${when(st)}` : ""}</span>
+                      {i < steps.length - 1 && <span className="mx-1 h-px w-4 bg-neutral-300" aria-hidden="true" />}
+                    </li>
+                  ))}
+                </ol>
+                <p className="mt-2 text-xs text-neutral-500">{a.status === "applied" ? "Sent. You will be notified when the company views it." : a.status === "viewed" ? "The company has seen your profile. You will be notified if you are shortlisted." : a.status === "shortlisted" ? "Shortlisted. Keep your profile and messages ready." : a.status === "accepted" ? "Accepted. The company can message you on Talaash." : "Not selected this time. New matches for your field are listed above."}</p>
+              </div>
+            );
+          })}
         </section>
       )}
 
@@ -259,6 +294,14 @@ export default function OpportunitiesPage() {
           <label className="mt-4 flex cursor-pointer items-center justify-between rounded-xl bg-[#fbf9f4] p-3 text-sm font-bold">
             Alert me about matching opportunities
             <input type="checkbox" checked={Boolean(prefs.alerts)} onChange={(e) => setPrefs({ ...prefs, alerts: e.target.checked })} className="h-4 w-4 accent-[#4c6b3c]" />
+          </label>
+          <label className="mt-3 flex cursor-pointer items-center justify-between rounded-xl bg-[#fbf9f4] p-3 text-sm font-bold">
+            Deadline reminders (2 days and 1 day before, email + in-app)
+            <input type="checkbox" checked={prefs.deadline_reminders !== false} onChange={(e) => setPrefs({ ...prefs, deadline_reminders: e.target.checked })} className="h-4 w-4 accent-[#4c6b3c]" />
+          </label>
+          <label className="mt-3 flex cursor-pointer items-center justify-between rounded-xl bg-[#fbf9f4] p-3 text-sm font-bold">
+            <span>WhatsApp reminder link in my reminder email<span className="block text-xs font-normal text-neutral-500">Opt-in only. Talaash never sends bulk WhatsApp — the link lets you send the reminder to yourself.</span></span>
+            <input type="checkbox" checked={Boolean(prefs.whatsapp_reminders)} onChange={(e) => setPrefs({ ...prefs, whatsapp_reminders: e.target.checked })} className="h-4 w-4 shrink-0 accent-[#4c6b3c]" />
           </label>
           <button onClick={async () => { await act({ action: "prefs", ...prefs }, "Preferences saved."); setPrefsOpen(false); }} className="mt-5 w-full rounded-full bg-[#403653] py-3 text-sm font-bold text-white">Save preferences</button>
         </Sheet>
