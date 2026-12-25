@@ -38,7 +38,7 @@ export default function TeamSection() {
           <img
             src={member.photo}
             alt={member.name}
-            className="h-full w-full object-cover grayscale transition duration-300 group-hover:-translate-y-1 group-hover:grayscale-0 group-hover:shadow-[0_16px_30px_rgba(61,47,69,.14)]"
+            className="h-full w-full object-cover object-center grayscale transition duration-300 group-hover:-translate-y-1 group-hover:grayscale-0 group-hover:shadow-[0_16px_30px_rgba(61,47,69,.14)]"
           />
           <div className="absolute bottom-4 left-4 rounded-full bg-white px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-ink shadow-sm">{member.role}</div>
         </div>
