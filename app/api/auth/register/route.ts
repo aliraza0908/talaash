@@ -5,7 +5,7 @@ import { User } from "@/lib/server/models";
 import { issueOtp } from "@/lib/server/otp";
 import { readJson, serverError } from "@/lib/server/http";
 import { LIMITS, cleanSkills, emailError, nameError, optionalText, passwordError } from "@/lib/limits";
-import { degreeError, instituteError, instituteMismatchError, semesterError } from "@/lib/profile-options";
+import { businessTypeError, degreeError, industryError, instituteError, instituteMismatchError, semesterError } from "@/lib/profile-options";
 
 export async function POST(request: Request) {
   try {
@@ -23,7 +23,9 @@ export async function POST(request: Request) {
       ["City", body.city, LIMITS.city],
       ["Short intro", body.bio, LIMITS.bio],
       ["What work do you want?", body.work_wanted, LIMITS.workWanted],
+      ["Company name", body.company_name, LIMITS.companyName],
       ["Company type", body.company_type, LIMITS.companyType],
+      ["Industry", body.industry, LIMITS.industry],
       ["Description", body.description, LIMITS.description],
     ] as const;
     const cleaned: Record<string, string | undefined> = {};
@@ -32,7 +34,16 @@ export async function POST(request: Request) {
       if (error) return NextResponse.json({ error }, { status: 400 });
       cleaned[label] = value;
     }
-    if (role !== "Client") {
+    if (role === "Client") {
+      const companyName = cleaned["Company name"] || "";
+      if (companyName.length < 2) {
+        return NextResponse.json({ error: "Enter your company or startup name (at least 2 characters)." }, { status: 400 });
+      }
+      const clientInvalid =
+        businessTypeError(cleaned["Company type"] || "") ||
+        industryError(cleaned["Industry"] || "");
+      if (clientInvalid) return NextResponse.json({ error: clientInvalid }, { status: 400 });
+    } else {
       const formatInvalid =
         instituteError(cleaned["Institute"] || "") ||
         degreeError(cleaned["Degree"] || "") ||
@@ -54,11 +65,16 @@ export async function POST(request: Request) {
     // profile/feed show it immediately after verification — no re-entry.
     const onboarding = {
       name, role,
-      institute: cleaned["Institute"], degree: cleaned["Degree"],
-      semester: cleaned["Semester"], city: cleaned["City"],
+      institute: role === "Client" ? undefined : cleaned["Institute"],
+      degree: role === "Client" ? undefined : cleaned["Degree"],
+      semester: role === "Client" ? undefined : cleaned["Semester"],
+      city: cleaned["City"],
       skills,
       bio: cleaned["Short intro"], workWanted: cleaned["What work do you want?"],
-      companyType: cleaned["Company type"], description: cleaned["Description"],
+      companyName: role === "Client" ? cleaned["Company name"] : undefined,
+      companyType: role === "Client" ? cleaned["Company type"] : undefined,
+      industry: role === "Client" ? cleaned["Industry"] : undefined,
+      description: cleaned["Description"],
       avatarUrl: avatar.value,
     };
     await connectDb();

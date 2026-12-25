@@ -11,6 +11,8 @@ export const LIMITS = {
   semester: 20,
   city: 80,
   companyType: 60,
+  companyName: 80,
+  industry: 60,
   description: 500,
   bio: 500,
   workWanted: 500,

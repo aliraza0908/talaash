@@ -145,6 +145,25 @@ export const DEGREES = [
   "Matric",
 ] as const;
 
+export const BUSINESS_TYPES = ["Startup", "Agency", "Company", "Shop", "Individual", "Other"] as const;
+export const INDUSTRIES = [
+  "Software & IT", "E-commerce", "Education", "Healthcare", "Real estate",
+  "Food & restaurants", "Fashion & retail", "Marketing & media",
+  "Finance", "Travel & hospitality", "Manufacturing", "Other",
+] as const;
+export function businessTypeError(value: string): string | null {
+  if (!value) return null;
+  return (BUSINESS_TYPES as readonly string[]).includes(value)
+    ? null
+    : "Select a business type from the list.";
+}
+export function industryError(value: string): string | null {
+  if (!value) return null;
+  return (INDUSTRIES as readonly string[]).includes(value)
+    ? null
+    : "Select an industry from the list.";
+}
+
 export const SEMESTERS = [
   "1st", "2nd", "3rd", "4th", "5th", "6th",
   "7th", "8th", "9th", "10th", "11th", "12th",

@@ -5,7 +5,7 @@ import { getAuthUser, readJson, serverError, unauthorized } from "@/lib/server/h
 import { isValidId } from "@/lib/server/serialize";
 import { ensureAdmin, isAdminEmail } from "@/lib/server/admin";
 import { LIMITS, cleanSkills, nameError, textError } from "@/lib/limits";
-import { degreeError, instituteError, instituteMatchesEmail, instituteMismatchError, semesterError } from "@/lib/profile-options";
+import { businessTypeError, degreeError, industryError, instituteError, instituteMatchesEmail, instituteMismatchError, semesterError } from "@/lib/profile-options";
 
 function publicProfile(user: Record<string, unknown>, includeEmail: boolean) {
   return {
@@ -22,6 +22,10 @@ function publicProfile(user: Record<string, unknown>, includeEmail: boolean) {
     bio: user.bio || null,
     work_wanted: user.workWanted || null,
     avatar_url: user.avatarUrl || null,
+    company_name: user.companyName || null,
+    company_type: user.companyType || null,
+    industry: user.industry || null,
+    description: user.description || null,
     verified: Boolean(user.verified),
     is_admin: user.role === "Admin" || isAdminEmail(user.email),
     // Honest check only: the account email domain matches the institute.
@@ -64,6 +68,10 @@ export async function PATCH(request: Request) {
       ["bio", "bio", "Short intro", LIMITS.bio],
       ["work_wanted", "workWanted", "What work do you want?", LIMITS.workWanted],
       ["avatar_url", "avatarUrl", "Profile picture link", LIMITS.avatarUrl],
+      ["company_name", "companyName", "Company name", LIMITS.companyName],
+      ["company_type", "companyType", "Business type", LIMITS.companyType],
+      ["industry", "industry", "Industry", LIMITS.industry],
+      ["description", "description", "Description", LIMITS.description],
     ] as const) {
       if (body[key] === null) { patch[field] = null; continue; }
       if (typeof body[key] !== "string") continue;
@@ -88,7 +96,9 @@ export async function PATCH(request: Request) {
     const formatInvalid =
       instituteError(String(patch.institute || "")) ||
       degreeError(String(patch.degree || "")) ||
-      semesterError(String(patch.semester || ""));
+      semesterError(String(patch.semester || "")) ||
+      businessTypeError(String(patch.companyType || "")) ||
+      industryError(String(patch.industry || ""));
     if (formatInvalid) return NextResponse.json({ error: formatInvalid }, { status: 400 });
     await connectDb();
     if (typeof patch.institute === "string" && patch.institute) {

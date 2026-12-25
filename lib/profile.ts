@@ -15,7 +15,9 @@ export type ProfileRow = {
   skills: string[] | null;
   bio: string | null;
   work_wanted: string | null;
+  company_name: string | null;
   company_type: string | null;
+  industry: string | null;
   description: string | null;
   avatar_url: string | null;
   verified?: boolean;
@@ -40,7 +42,9 @@ export function normalizeProfile(raw: unknown): ProfileRow | null {
     skills: Array.isArray(r.skills) ? (r.skills as string[]) : [],
     bio: str(r.bio),
     work_wanted: str(r.work_wanted ?? r.workWanted),
+    company_name: str(r.company_name ?? r.companyName),
     company_type: str(r.company_type ?? r.companyType),
+    industry: str(r.industry),
     description: str(r.description),
     avatar_url: str(r.avatar_url ?? r.avatarUrl),
     verified: Boolean(r.verified),
