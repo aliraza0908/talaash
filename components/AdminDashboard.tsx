@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { fetchWithTimeout } from "@/lib/client";
 import AdminDataCenter from "@/components/AdminDataCenter";
+import AdminManagement from "@/components/AdminManagement";
 import Link from "next/link";
 import {
   BadgeCheck,
@@ -90,7 +91,7 @@ type AdminData = {
   companies: AdminCompany[];
   reports: AdminReport[];
 };
-type AdminTab = "users" | "cards" | "companies" | "reports" | "posts" | "escrow" | "team" | "data";
+type AdminTab = "users" | "cards" | "companies" | "reports" | "posts" | "escrow" | "team" | "data" | "admins";
 type LoadState = "loading" | "ready" | "restricted" | "error";
 
 export default function AdminDashboard() {
@@ -417,6 +418,7 @@ async function deletePost(post: AdminPost) {
                   ["escrow", "Escrow payments"],
                   ["team", "Team members"],
                   ["data", "Data center"],
+                  ["admins", "Admins"],
                 ] as [AdminTab, string][]
               ).map(([value, label]) => (
                 <button
@@ -743,6 +745,7 @@ async function deletePost(post: AdminPost) {
             )}
 
             {tab === "data" && <AdminDataCenter />}
+            {tab === "admins" && <AdminManagement />}
           </>
         )}
       </div>
