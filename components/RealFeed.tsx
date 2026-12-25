@@ -226,7 +226,7 @@ export default function RealFeed() {
                     {searchPeople.map((person) => (
                       <a
                         key={`person-${person.id}`}
-                        href={`/profile?user=${person.id}`}
+                        href={`/u/${person.id}`}
                         className="flex items-center gap-3 px-4 py-3 text-sm hover:bg-slate-50"
                       >
                         <Avatar author={person} />
@@ -794,10 +794,16 @@ function PostCard({
     >
       <div className="p-5">
         <div className="flex items-start gap-3">
-          <Avatar author={author} />
+          {author?.id ? (
+            <a href={`/u/${author.id}`} aria-label={`View ${author.name}'s profile`}>
+              <Avatar author={author} />
+            </a>
+          ) : (
+            <Avatar author={author} />
+          )}
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-2">
-              <h2 className="truncate text-sm font-bold">{author?.name || "Talaash member"}</h2>
+              <h2 className="truncate text-sm font-bold">{author?.id ? <a href={`/u/${author.id}`} className="hover:underline">{author.name}</a> : author?.name || "Talaash member"}</h2>
               {author?.verified && (
                 <span title="Blue tick">
                   <Check className="h-4 w-4 rounded-full bg-blue-600 p-0.5 text-white" />
@@ -836,7 +842,10 @@ function PostCard({
               <video key={media.url} src={media.url} controls className="max-h-96 w-full bg-slate-900 object-contain" />
             ) : (
               // eslint-disable-next-line @next/next/no-img-element
-              <img onError={(event) => { event.currentTarget.style.display = "none"; }} key={media.url} src={sizedImage(media.url, 900)} loading="lazy" alt={media.name || "Post media"} className="max-h-96 w-full object-cover" />
+              <a key={media.url} href={media.url} target="_blank" rel="noreferrer" title="View full photo" className="block bg-[#f6f3ec]">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img onError={(event) => { event.currentTarget.style.display = "none"; }} src={sizedImage(media.url, 1200)} loading="lazy" alt={media.name || "Post media"} className="max-h-[32rem] w-full object-contain" />
+              </a>
             )
           )}
         </div>
@@ -844,6 +853,15 @@ function PostCard({
       <div className="flex items-center justify-between border-t border-slate-100 px-5 py-3 text-xs font-semibold text-slate-400">
         <span>
           {post.likes.length} likes · {post.comments.length} comments
+          {post.likers && post.likers.length > 0 && (
+            <>
+              {" "}· Liked by{" "}
+              <a href={`/u/${post.likers[0].id}`} className="font-bold hover:underline">
+                {post.likers[0].name}
+              </a>
+              {post.likers.length > 1 ? ` and ${post.likers.length - 1} more` : ""}
+            </>
+          )}
         </span>
       </div>
       <div className="flex border-t border-slate-100 px-3 py-2">
@@ -895,7 +913,7 @@ function PostCard({
           )}
           {post.comments.map((item) => (
             <div key={item.id} className="mb-3 rounded-xl bg-slate-50 p-3 text-sm">
-              <strong>{item.author?.name || "Member"}</strong>
+              {item.author?.id ? <a href={`/u/${item.author.id}`} className="font-bold hover:underline">{item.author.name}</a> : <strong>{item.author?.name || "Member"}</strong>}
               {item.created_at && (
                 <small className="ml-2 text-xs text-slate-400">{timeAgo(item.created_at)}</small>
               )}

@@ -42,7 +42,8 @@ export async function GET(request: Request) {
 
     const posts = await Post.find(query).sort({ createdAt: -1 }).limit(50)
       .populate("authorId", "name role avatarUrl verified")
-      .populate("comments.authorId", "name role avatarUrl").lean();
+      .populate("comments.authorId", "name role avatarUrl")
+      .populate("likes", "name").lean();
 
     const saved = await savedPostIds(me?.id || null, posts.map((post: { _id: unknown }) => String(post._id)));
     return NextResponse.json({
@@ -118,7 +119,8 @@ export async function POST(request: Request) {
     if (duplicate) {
       const existing = await Post.findById(duplicate._id)
         .populate("authorId", "name role avatarUrl verified")
-        .populate("comments.authorId", "name role avatarUrl").lean();
+        .populate("comments.authorId", "name role avatarUrl")
+      .populate("likes", "name").lean();
       return NextResponse.json({ post: serializePost(existing, false), duplicate: true }, { status: 200 });
     }
     const created = await Post.create({
@@ -131,7 +133,8 @@ export async function POST(request: Request) {
     });
     const post = await Post.findById(created._id)
       .populate("authorId", "name role avatarUrl verified")
-      .populate("comments.authorId", "name role avatarUrl").lean();
+      .populate("comments.authorId", "name role avatarUrl")
+      .populate("likes", "name").lean();
     return NextResponse.json({ post: serializePost(post, false) }, { status: 201 });
   } catch (error) {
     return serverError(error, "POST /api/posts");

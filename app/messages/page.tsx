@@ -358,7 +358,7 @@ export default function MessagesPage() {
               </button>
               <Avatar person={selected} />
               <div>
-                <h2 className="font-bold">{selected?.name || "Select a conversation"}</h2>
+                <h2 className="font-bold">{selected?.id ? <Link href={`/u/${selected.id}`} className="hover:underline">{selected.name}</Link> : selected?.name || "Select a conversation"}</h2>
                 <p className="text-xs text-[#8b8890]">
                   {selected && !selectedId
                     ? "New conversation"

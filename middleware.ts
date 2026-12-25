@@ -46,5 +46,6 @@ export const config = {
     "/network/:path*",
     "/saved/:path*",
     "/profile/:path*",
+    "/u/:path*",
   ],
 };

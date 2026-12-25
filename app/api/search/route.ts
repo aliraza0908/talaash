@@ -33,6 +33,7 @@ export async function GET(request: Request) {
       .limit(20)
       .populate("authorId", "name role avatarUrl verified")
       .populate("comments.authorId", "name role avatarUrl")
+      .populate("likes", "name")
       .lean();
 
     let saved = new Set<string>();

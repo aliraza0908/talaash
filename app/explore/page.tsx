@@ -196,8 +196,13 @@ export default function ExplorePage() {
                           author.name.slice(0, 1) || "?"
                         )}
                       </span>{" "}
-                      {author.name || "Talaash member"}
+                      <Link href={`/u/${author.id}`} className="hover:underline">
+                        {author.name || "Talaash member"}
+                      </Link>
                       {author.verified ? " ✓" : ""}
+                      <span style={{ display: "block", fontSize: 12, color: "#9ca3af" }}>
+                        {author.role || "Member"} · New seller — ratings appear after completed orders
+                      </span>
                     </p>
                     <div className={styles.priceRow}>
                       <span className={styles.price}>

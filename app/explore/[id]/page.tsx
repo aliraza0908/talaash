@@ -236,7 +236,10 @@ export default function GigDetailPage({ params }: { params: { id: string } }) {
         <div className={styles.detailBox}>
           {image && (
             // eslint-disable-next-line @next/next/no-img-element
-            <img onError={(event) => { event.currentTarget.style.display = "none"; }} className={styles.heroImg} src={sizedImage(image, 1200)} alt={gig.title || "Gig"} loading="lazy" />
+            <a href={image} target="_blank" rel="noreferrer" title="View full photo">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img onError={(event) => { event.currentTarget.style.display = "none"; }} className={styles.heroImg} src={sizedImage(image, 1200)} alt={gig.title || "Gig"} loading="lazy" />
+            </a>
           )}
           {video && <video className={styles.heroImg} src={video} controls />}
           <h1>{gig.title || "Untitled gig"}</h1>
@@ -249,7 +252,13 @@ export default function GigDetailPage({ params }: { params: { id: string } }) {
                 author?.name?.slice(0, 1) || "?"
               )}
             </span>{" "}
-            {author?.name || "Talaash member"}
+            {author?.id ? (
+              <Link href={`/u/${author.id}`} className="hover:underline">
+                {author.name || "Talaash member"}
+              </Link>
+            ) : (
+              author?.name || "Talaash member"
+            )}
             {author?.verified ? " ✓" : ""}
             {author?.role ? ` · ${author.role}` : ""}
           </p>
@@ -287,7 +296,7 @@ export default function GigDetailPage({ params }: { params: { id: string } }) {
               </Link>
             )}
             {author && (
-              <Link className={`${styles.btn} ${styles.btnGhost}`} href={`/profile?user=${author.id}`}>
+              <Link className={`${styles.btn} ${styles.btnGhost}`} href={`/u/${author.id}`}>
                 View profile
               </Link>
             )}
@@ -426,7 +435,7 @@ export default function GigDetailPage({ params }: { params: { id: string } }) {
           ) : (
             gig.comments.map((item) => (
               <div key={item.id} style={{ borderTop: "1px solid #e5e7eb", padding: "12px 0" }}>
-                <strong>{item.author.name}</strong>
+                {item.author.id ? <Link href={`/u/${item.author.id}`} className="font-bold hover:underline">{item.author.name}</Link> : <strong>{item.author.name}</strong>}
                 {item.created_at && (
                   <small style={{ color: "#9ca3af", marginLeft: 8 }}>{timeAgo(item.created_at)}</small>
                 )}

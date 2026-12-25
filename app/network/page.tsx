@@ -63,7 +63,7 @@ function normalizeConnection(raw: unknown, myId: string): Connection | null {
 export default function NetworkPage() {
   const [userId, setUserId] = useState<string | null>(null);
   const [signedOut, setSignedOut] = useState(false);
-  const [tab, setTab] = useState<Tab>("connections");
+  const [tab, setTab] = useState<Tab>("discover");
   const [connections, setConnections] = useState<Connection[]>([]);
   const [people, setPeople] = useState<Person[]>([]);
   const [loading, setLoading] = useState(true);
@@ -71,6 +71,7 @@ export default function NetworkPage() {
   const [notice, setNotice] = useState("");
   const [busyId, setBusyId] = useState<string | null>(null);
   const [query, setQuery] = useState("");
+  const [roleFilter, setRoleFilter] = useState("All");
 
   const load = useCallback(async (myId: string) => {
     const [connectionsResult, discoverResult] = await Promise.allSettled([
@@ -180,10 +181,11 @@ export default function NetworkPage() {
   const term = query.trim().toLowerCase();
   const discoverPeople = people.filter(
     (person) =>
-      !term ||
+      (roleFilter === "All" || person.role === roleFilter) &&
+      (!term ||
       `${person.name} ${person.role} ${person.institute || ""} ${person.city || ""} ${(person.skills || []).join(" ")}`
         .toLowerCase()
-        .includes(term)
+        .includes(term))
   );
 
   if (!userId && !loading) {
@@ -245,6 +247,29 @@ export default function NetworkPage() {
             </button>
           ))}
         </div>
+        {tab === "discover" && (
+          <div className="mb-6 flex flex-wrap gap-3">
+            <input
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              maxLength={100}
+              placeholder="Search by name, skill, institute or city..."
+              aria-label="Search people"
+              className="min-w-56 flex-1 rounded-xl border border-[#deddd8] bg-white px-4 py-3 text-sm outline-none focus:border-[#756548]"
+            />
+            <div className="flex gap-2" role="group" aria-label="Filter by role">
+              {["All", "Student", "Client", "Professor"].map((role) => (
+                <button
+                  key={role}
+                  onClick={() => setRoleFilter(role)}
+                  className={`rounded-full px-4 py-2 text-sm font-bold ${roleFilter === role ? "bg-[#756548] text-white" : "bg-white text-[#625f69] ring-1 ring-[#deddd8]"}`}
+                >
+                  {role === "All" ? "Everyone" : `${role}s`}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
         {error && (
           <p className="mb-4 rounded-lg bg-red-50 p-3 text-sm font-semibold text-red-700">
             {error}{" "}
@@ -389,7 +414,7 @@ export default function NetworkPage() {
 }
 
 function PersonCard({ person, children }: { person: Person | null | undefined; children: React.ReactNode }) {
-  const subtitle = [person?.role, person?.institute, person?.city].filter(Boolean).join(" · ");
+  const subtitle = [person?.role, (person as { company_name?: string | null })?.company_name, person?.institute, person?.city].filter(Boolean).join(" · ");
   return (
     <article className="flex items-center gap-3 rounded-2xl border border-[#deddd8] bg-white p-4 shadow-sm">
       <div className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-[#eff0df] font-bold text-[#756548]">
@@ -403,7 +428,7 @@ function PersonCard({ person, children }: { person: Person | null | undefined; c
       <div className="min-w-0 flex-1">
         <h2 className="truncate font-bold">
           {person?.id ? (
-            <Link href={`/profile?user=${person.id}`} className="hover:underline">
+            <Link href={`/u/${person.id}`} className="hover:underline">
               {person.name || "Talaash member"}
             </Link>
           ) : (

@@ -1,0 +1,175 @@
+"use client";
+
+import { FormEvent, useEffect, useRef, useState } from "react";
+import { fetchWithTimeout, sizedImage, validateUploadFile } from "@/lib/client";
+import { BriefcaseBusiness, Camera, FileText, LoaderCircle, MessageCircle, Save, UserPlus } from "lucide-react";
+import { uploadToCloudinary } from "@/lib/cloudinary";
+import type { ProfileRow } from "@/lib/profile";
+import AppShell from "@/components/AppShell";
+import { BUSINESS_TYPES, DEGREES, INDUSTRIES, OTHER_PREFIX, SEMESTERS, UNIVERSITIES } from "@/lib/profile-options";
+import SuggestButton from "@/components/SuggestButton";
+
+type Item = { id: string; post_type: string; title: string | null; body: string; price: number | null; created_at: string };
+const inputClass = "w-full rounded-xl border border-[#deddd8] bg-white px-4 py-3 text-sm text-[#29282d] outline-none transition focus:border-[#756548]";
+
+export default function ProfilePage({ viewedUserId }: { viewedUserId?: string } = {}) {
+  const [items, setItems] = useState<Item[]>([]);
+  const [profile, setProfile] = useState<ProfileRow | null>(null);
+  const [profileId, setProfileId] = useState<string | null>(null);
+  const [ownUserId, setOwnUserId] = useState<string | null>(null);
+  const [connectionStatus, setConnectionStatus] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const isOwn = ownUserId !== null && ownUserId === profileId;
+
+  useEffect(() => {
+    async function load() {
+      const viewedId = viewedUserId || new URLSearchParams(window.location.search).get("user");
+      const meResponse = await fetchWithTimeout("/api/profile");
+      if (!meResponse.ok) { setLoading(false); return; }
+      const me = (await meResponse.json()).profile as ProfileRow;
+      setOwnUserId(me.id);
+      const targetId = viewedId || me.id;
+      setProfileId(targetId);
+      if (targetId === me.id) setProfile(me);
+      else {
+        const response = await fetchWithTimeout(`/api/profile?user=${targetId}`);
+        const payload = await response.json().catch(() => ({}));
+        if (response.ok) setProfile(payload.profile as ProfileRow);
+        else setError(payload.error || "Profile could not be loaded.");
+      }
+      if (targetId !== me.id) {
+        try {
+          const connResponse = await fetchWithTimeout("/api/connections");
+          const connPayload = await connResponse.json().catch(() => ({}));
+          const rows = Array.isArray(connPayload.connections) ? connPayload.connections : [];
+          const mine = rows.find((row: Record<string, any>) => {
+            const other = row.other || row.person || {};
+            const otherId = String(other.id || other._id || row.other_id || "");
+            const reqId = String(row.requester?.id || row.requesterId?._id || row.requesterId || "");
+            const recId = String(row.receiver?.id || row.receiverId?._id || row.receiverId || "");
+            return otherId === targetId || reqId === targetId || recId === targetId;
+          });
+          if (mine?.status === "accepted") setConnectionStatus("Connected");
+          else if (mine?.status === "pending") setConnectionStatus("Requested");
+        } catch { /* connect button still works */ }
+      }
+      const postsResponse = await fetchWithTimeout(`/api/posts?author=${targetId}`);
+      const postsPayload = await postsResponse.json().catch(() => ({}));
+      if (postsResponse.ok) setItems((postsPayload.posts || []).map((post: Record<string, unknown>) => ({ id: String(post.id ?? post._id), post_type: String(post.post_type ?? post.postType ?? "post"), title: (post.title as string) || null, body: String(post.body || ""), price: (post.price as number) ?? null, created_at: String(post.created_at ?? post.createdAt ?? "") })));
+      else setError(postsPayload.error || "Posts could not be loaded.");
+      setLoading(false);
+    }
+    void load();
+  }, []);
+
+  useEffect(() => {
+    if (!profile || !isOwn) return;
+    try {
+      const raw = localStorage.getItem("talaash-profile-draft");
+      if (!raw) return;
+      const draft = JSON.parse(raw) as Record<string, string>;
+      for (const [key, value] of Object.entries(draft)) {
+        const field = document.querySelector<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>(`[name="${key}"]`);
+        if (field && typeof value === "string" && field.value !== value) field.value = value;
+      }
+      if (Object.keys(draft).length) setNotice("Unsaved changes restored from this device.");
+    } catch { /* corrupted draft */ }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [profile?.id]);
+
+  if (loading) return <State text="Loading your profile..." />;
+  if (!ownUserId) return <State text="Sign in to see your profile." />;
+
+  async function connect() {
+    if (!ownUserId || !profileId || ownUserId === profileId) return;
+    const response = await fetchWithTimeout("/api/connections", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ receiver_id: profileId }) });
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok) setError(payload.error || "Connection request failed.");
+    else setConnectionStatus("Requested");
+  }
+
+  async function saveProfile(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!ownUserId || !profile) return;
+    const data = new FormData(event.currentTarget);
+    const instituteChoice = String(data.get("institute") || "").trim();
+    const degreeChoice = String(data.get("degree") || "").trim();
+    const patch = {
+      name: String(data.get("name") || "").trim(),
+      institute: (instituteChoice === "__other" ? OTHER_PREFIX + String(data.get("institute_other") || "").trim() : instituteChoice) || null,
+      degree: (degreeChoice === "__other" ? OTHER_PREFIX + String(data.get("degree_other") || "").trim() : degreeChoice) || null,
+      semester: String(data.get("semester") || "").trim() || null,
+      city: String(data.get("city") || "").trim() || null,
+      skills: String(data.get("skills") || "").split(",").map((skill) => skill.trim()).filter(Boolean),
+      bio: String(data.get("bio") || "").trim() || null,
+      work_wanted: String(data.get("work_wanted") || "").trim() || null,
+      company_name: String(data.get("company_name") || "").trim() || null,
+      company_type: String(data.get("company_type") || "").trim() || null,
+      industry: String(data.get("industry") || "").trim() || null,
+      description: String(data.get("description") || "").trim() || null,
+    };
+    if (!patch.name) { setError("Your name cannot be empty."); return; }
+    setSaving(true); setError(""); setNotice("");
+    const response = await fetchWithTimeout("/api/profile", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(patch) });
+    const payload = await response.json().catch(() => ({}));
+    setSaving(false);
+    if (!response.ok) setError(`Profile could not be saved: ${payload.error || "unknown error"}`);
+    else { localStorage.removeItem("talaash-profile-draft"); setProfile(payload.profile as ProfileRow); setNotice("Profile saved."); }
+  }
+
+  async function uploadAvatar(file: File) {
+    if (!ownUserId) return;
+    const invalid = await validateUploadFile(file, "image");
+    if (invalid) { setError(invalid); return; }
+    setUploading(true); setError(""); setNotice("");
+    try {
+      const photo = await uploadToCloudinary(file);
+      const response = await fetchWithTimeout("/api/profile", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ avatar_url: photo }) });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) setError(`Picture uploaded but could not be saved to your profile: ${payload.error || "unknown error"}`);
+      else { setProfile(payload.profile as ProfileRow); setNotice("Profile picture updated."); }
+    } catch (uploadError) {
+      setError(`Profile picture upload failed: ${uploadError instanceof Error ? uploadError.message : "unknown error"}`);
+    } finally { setUploading(false); }
+  }
+
+  return <AppShell active="Profile"><main className="min-h-screen px-5 py-10 pb-28 text-[#29282d] sm:px-8"><div className="mx-auto max-w-3xl">
+    <section className="rounded-2xl bg-[#302b36] p-7 text-white shadow-sm"><div className="flex items-start justify-between gap-4"><div className="flex items-center gap-5">
+      <div className="relative shrink-0">
+        <div className="flex h-24 w-24 items-center justify-center overflow-hidden rounded-2xl bg-[#4b4054] text-3xl font-bold text-[#d6cba3]">{profile?.avatar_url ? <img onError={(event) => { event.currentTarget.style.display = "none"; }} src={sizedImage(profile.avatar_url, 192)} width={96} height={96} loading="lazy" alt="Profile picture" className="h-full w-full object-cover" /> : profile?.name?.slice(0, 1) || "?"}</div>
+        {isOwn && <button type="button" aria-label="Change profile picture" disabled={uploading} onClick={() => fileRef.current?.click()} className="absolute -bottom-2 -right-2 flex h-9 w-9 items-center justify-center rounded-full bg-[#d6cba3] text-[#302b36] shadow transition hover:scale-105 disabled:opacity-60">{uploading ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Camera className="h-4 w-4" />}</button>}
+        <input ref={fileRef} type="file" accept="image/jpeg,image/png,image/webp" className="hidden" onChange={(event) => { const file = event.target.files?.[0]; if (file) void uploadAvatar(file); event.target.value = ""; }} />
+      </div>
+      <div><h1 className="text-4xl font-normal">{profile?.name || "Your profile"}</h1><p className="mt-2 text-sm text-[#c5bfca]">{profile?.role || "Member"}{profile?.role === "Client" ? `${profile.company_name ? ` · ${profile.company_name}` : ""}${profile.company_type ? ` · ${profile.company_type}` : ""}${profile.industry ? ` · ${profile.industry}` : ""}` : `${profile?.degree ? ` · ${profile.degree.replace("Other: ", "")}` : ""}${profile?.semester ? ` · ${profile.semester} semester` : ""}${profile?.institute ? ` · ${profile.institute.replace("Other: ", "")}` : ""}`}{profile?.city ? ` · ${profile.city}` : ""}</p>{profile?.work_wanted && <p className="mt-2 max-w-md text-sm leading-6 text-[#e6e0ea]">Looking for: {profile.work_wanted}</p>}{(profile?.description || profile?.bio) && <p className="mt-3 max-w-md text-sm leading-6 text-[#e6e0ea]">{profile.description || profile.bio}</p>}{profile?.skills && profile.skills.length > 0 && <div className="mt-3 flex flex-wrap gap-2">{profile.skills.map((skill) => <span key={skill} className="rounded-full bg-white/10 px-3 py-1 text-xs font-semibold">{skill}</span>)}</div>}</div>
+    </div>{!isOwn && profileId && <div className="flex shrink-0 gap-2"><button onClick={() => void connect()} disabled={connectionStatus !== null} className="rounded-lg bg-[#d6cba3] px-3 py-2 text-xs font-bold text-[#302b36] disabled:opacity-60"><UserPlus className="mr-1 inline h-3.5 w-3.5" />{connectionStatus || "Connect"}</button><a href={`/messages?to=${profileId}`} className="rounded-lg bg-white/10 px-3 py-2 text-xs font-bold text-white"><MessageCircle className="mr-1 inline h-3.5 w-3.5" />Message</a></div>}</div></section>
+
+    {error && <p className="mt-5 rounded-xl border border-red-200 bg-red-50 p-4 text-sm font-semibold text-red-700">{error}</p>}
+    {notice && <p className="mt-5 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm font-semibold text-emerald-800">{notice}</p>}
+
+    {isOwn && profile && (() => { const checks = [profile.avatar_url, profile.bio || profile.description, profile.city, profile.skills?.length, profile.role === "Client" ? profile.company_name : profile.institute, profile.role === "Client" ? profile.company_type : profile.degree]; const done = checks.filter(Boolean).length; const pct = Math.round((done / checks.length) * 100); return <section className="mt-6 rounded-2xl border border-[#deddd8] bg-white p-5 shadow-sm"><div className="flex items-center justify-between"><strong>Profile completeness</strong><span className="text-sm font-bold text-[#756548]">{pct}%</span></div><div className="mt-2 h-2 overflow-hidden rounded-full bg-[#efeee9]"><div className="h-full rounded-full bg-[#756548]" style={{ width: `${pct}%` }} /></div><p className="mt-2 text-xs text-[#77747b]">{pct === 100 ? "Your profile is complete." : "Add your photo, intro, city, skills and institute/company details so people can trust and find you."}</p></section>; })()}
+    {isOwn && profile && <form onSubmit={saveProfile} onChange={(event) => { try { const data = new FormData(event.currentTarget); localStorage.setItem("talaash-profile-draft", JSON.stringify(Object.fromEntries(data.entries()))); } catch { /* ignore */ } }} className="mt-6 rounded-2xl border border-[#deddd8] bg-white p-6 shadow-sm">
+      <h2 className="font-display text-xl font-bold">Edit your profile</h2>
+      <p className="mt-1 text-sm text-[#77747b]">This is what people see when they find you on Talaash.</p>
+      <div className="mt-5 grid gap-4 sm:grid-cols-2">
+        <label className="block text-sm font-semibold">Full name<input name="name" required autoComplete="name" maxLength={60} defaultValue={profile.name} className={`${inputClass} mt-1`} /></label>
+        {profile.role === "Client" ? <><label className="block text-sm font-semibold">Company / startup name<input name="company_name" required minLength={2} maxLength={80} autoComplete="organization" defaultValue={profile.company_name || ""} placeholder="e.g. Micro X" className={`${inputClass} mt-1`} /></label><label className="block text-sm font-semibold">Business type<select name="company_type" defaultValue={profile.company_type || ""} className={`${inputClass} mt-1`}><option value="">Select business type</option>{BUSINESS_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}</select></label><label className="block text-sm font-semibold">Industry<select name="industry" defaultValue={profile.industry || ""} className={`${inputClass} mt-1`}><option value="">Select industry</option>{INDUSTRIES.map((t) => <option key={t} value={t}>{t}</option>)}</select></label></> : <><label className="block text-sm font-semibold">Institute / university<select name="institute" defaultValue={profile.institute?.startsWith(OTHER_PREFIX) ? "__other" : profile.institute || ""} className={`${inputClass} mt-1`}><option value="">Select your institute</option>{UNIVERSITIES.map((u) => <option key={u.name} value={u.name}>{u.name}</option>)}<option value="__other">Other (write its name)</option></select><input name="institute_other" maxLength={80} defaultValue={profile.institute?.startsWith(OTHER_PREFIX) ? profile.institute.slice(OTHER_PREFIX.length) : ""} placeholder="Only if you chose Other" className={`${inputClass} mt-2`} />{profile.institute_verified && <span className="mt-1 block text-xs font-semibold text-emerald-700">Institute verified by your email domain</span>}</label>
+        <label className="block text-sm font-semibold">Degree / program<select name="degree" defaultValue={profile.degree?.startsWith(OTHER_PREFIX) ? "__other" : profile.degree || ""} className={`${inputClass} mt-1`}><option value="">Select your degree</option>{DEGREES.map((d) => <option key={d} value={d}>{d}</option>)}<option value="__other">Other (write it)</option></select><input name="degree_other" maxLength={60} defaultValue={profile.degree?.startsWith(OTHER_PREFIX) ? profile.degree.slice(OTHER_PREFIX.length) : ""} placeholder="Only if you chose Other" className={`${inputClass} mt-2`} /></label>
+        <label className="block text-sm font-semibold">Current semester<select name="semester" defaultValue={profile.semester || ""} className={`${inputClass} mt-1`}><option value="">Select semester</option>{SEMESTERS.map((sem) => <option key={sem} value={sem}>{sem} semester</option>)}</select></label>
+        </>}<label className="block text-sm font-semibold">City<input name="city" autoComplete="address-level2" maxLength={80} defaultValue={profile.city || ""} placeholder="Sahiwal" className={`${inputClass} mt-1`} /></label>
+        <label className="block text-sm font-semibold">Skills (comma separated, max 15)<input name="skills" maxLength={640} defaultValue={(profile.skills || []).join(", ")} placeholder="React, Python, UI design" className={`${inputClass} mt-1`} /></label>
+      </div>
+      <label className="mt-4 block text-sm font-semibold">{profile.role === "Client" ? "Short description" : "Short intro"}<textarea name={profile.role === "Client" ? "description" : "bio"} maxLength={500} defaultValue={(profile.role === "Client" ? profile.description : profile.bio) || ""} placeholder={profile.role === "Client" ? "What does your business do, and what help do you need?" : "A few words about what you make and care about"} className={`${inputClass} mt-1 min-h-24 resize-none`} /><span className="mt-2 flex items-start justify-between gap-3"><SuggestButton payload={{ kind: profile.role === "Client" ? "client" : "student", name: profile.company_name || profile.name, business_type: profile.company_type || "", industry: profile.industry || "", city: profile.city || "", keywords: profile.skills || [] }} onSuggest={(text) => { const field = document.querySelector<HTMLTextAreaElement>(`[name="${profile.role === "Client" ? "description" : "bio"}"]`); if (field) field.value = text; }} className="text-[#756548]" /><span className="text-xs font-normal text-[#77747b]">500 characters max</span></span></label>
+      <label className="mt-4 block text-sm font-semibold">What work do you want?<textarea name="work_wanted" maxLength={500} defaultValue={profile.work_wanted || ""} placeholder="The kind of projects you want to take on" className={`${inputClass} mt-1 min-h-20 resize-none`} /><span className="mt-1 block text-right text-xs font-normal text-[#77747b]">500 characters max</span></label>
+      <button disabled={saving} className="mt-5 flex items-center gap-2 rounded-xl bg-[#756548] px-5 py-3 text-sm font-bold text-white transition hover:bg-[#5f5238] disabled:opacity-60">{saving ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />} Save profile</button>
+    </form>}
+
+    <h2 className="mt-8 font-display text-xl font-bold">{isOwn ? "Your posts, gigs and requests" : "Shared work"}</h2>
+    <div className="mt-4 space-y-3">{items.length === 0 ? <div className="rounded-2xl border border-[#deddd8] bg-white p-10 text-center"><p className="text-xl">{isOwn ? "Your work will appear here." : "This profile has no shared work yet."}</p><a href="/feed" className="mt-4 inline-block rounded-lg bg-[#756548] px-4 py-2 text-sm font-bold text-white">Back to feed</a></div> : items.map((item) => <article key={item.id} className="rounded-2xl border border-[#deddd8] bg-white p-5 shadow-sm"><div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wide text-[#756548]">{item.post_type === "gig" ? <BriefcaseBusiness className="h-4 w-4" /> : <FileText className="h-4 w-4" />}{item.post_type}</div>{item.title && <h3 className="mt-3 text-xl font-bold">{item.title}</h3>}<p className="mt-2 whitespace-pre-wrap text-sm leading-6 text-[#77747b]">{item.body}</p>{item.price !== null && <strong className="mt-4 block text-[#756548]">${item.price}</strong>}<p className="mt-4 text-xs text-[#9b989e]">{new Date(item.created_at).toLocaleDateString()}</p></article>)}</div>
+  </div></main></AppShell>;
+}
+function State({ text }: { text: string }) { return <main className="flex min-h-screen items-center justify-center bg-slate-100 p-6"><div className="text-center text-sm font-semibold text-slate-500"><LoaderCircle className="mx-auto mb-4 h-6 w-6 animate-spin text-emerald-700" />{text}</div></main>; }

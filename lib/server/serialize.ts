@@ -60,7 +60,14 @@ export function serializePost(post: AnyDoc, saved = false) {
           name: item?.name || null,
         }))
       : [],
-    likes: Array.isArray(post.likes) ? post.likes.map((id: unknown) => String(id)) : [],
+    likes: Array.isArray(post.likes)
+      ? post.likes.map((like: AnyDoc) => String(like?._id || like))
+      : [],
+    likers: Array.isArray(post.likes)
+      ? post.likes
+          .filter((like: AnyDoc) => like && typeof like === "object" && like._id)
+          .map((like: AnyDoc) => ({ id: String(like?._id), name: like?.name || "Member" }))
+      : [],
     comments: Array.isArray(post.comments)
       ? post.comments.map((comment: AnyDoc) => ({
           id: String(comment?._id || ""),

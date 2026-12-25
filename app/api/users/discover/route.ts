@@ -17,7 +17,7 @@ export async function GET() {
       emailVerified: { $ne: null },
       banned: { $ne: true },
     })
-      .select("name role avatarUrl verified institute city skills")
+      .select("name role avatarUrl verified institute city skills companyName companyType industry")
       .sort({ createdAt: -1 })
       .limit(50)
       .lean();
@@ -55,6 +55,9 @@ export async function GET() {
           avatar_url: user.avatarUrl || null,
           verified: Boolean(user.verified),
           institute: user.institute || null,
+          company_name: user.companyName || null,
+          company_type: user.companyType || null,
+          industry: user.industry || null,
           city: user.city || null,
           skills: user.skills || [],
           connection_status: status,

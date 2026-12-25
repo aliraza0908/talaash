@@ -28,6 +28,7 @@ export type ApiPost = {
   price: number | null;
   media: MediaItem[];
   likes: string[];
+  likers?: { id: string; name: string }[];
   comments: PostComment[];
   created_at: string;
   saved: boolean;
@@ -37,6 +38,9 @@ export type GigPost = ApiPost;
 
 export type Person = Author & {
   institute?: string | null;
+  company_name?: string | null;
+  company_type?: string | null;
+  industry?: string | null;
   city?: string | null;
   skills?: string[];
   connection_status?: string | null;
@@ -99,6 +103,9 @@ export function normalizePerson(raw: unknown): Person {
   return {
     ...normalizeAuthor(raw),
     institute: strOrNull(r.institute),
+    company_name: strOrNull(r.company_name ?? r.companyName),
+    company_type: strOrNull(r.company_type ?? r.companyType),
+    industry: strOrNull(r.industry),
     city: strOrNull(r.city),
     skills: Array.isArray(r.skills) ? (r.skills as string[]) : [],
     connection_status: strOrNull(r.connection_status ?? r.connectionStatus),
@@ -151,6 +158,9 @@ export function normalizePost(raw: unknown): ApiPost {
           : String(rec(like).user_id ?? rec(like).userId ?? rec(like)._id ?? "")
       )
       .filter(Boolean),
+    likers: (Array.isArray(r.likers) ? r.likers : [])
+      .map((like) => ({ id: String(rec(like).id ?? ""), name: String(rec(like).name ?? "Member") }))
+      .filter((like) => like.id),
     comments: comments.map(normalizeComment),
     created_at: String(r.created_at ?? r.createdAt ?? ""),
     saved: Boolean(r.saved),
