@@ -24,7 +24,7 @@ export default function AppShell({ children, active = "My feed" }: { children: R
       </div>
       <div className="flex h-[76px] items-center gap-3 border-b border-[#e6e5df] px-5 sm:px-8">
         <Link href="/feed" className="hidden h-12 w-12 items-center justify-center rounded-xl border border-[#e2e0d8] bg-white text-2xl text-[#756548] sm:flex">←</Link>
-        <div className="relative flex-1"><Search className="absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-[#8d8a91]" /><form onSubmit={(event) => { event.preventDefault(); const term = new FormData(event.currentTarget).get("q"); window.location.href = `/network?q=${encodeURIComponent(String(term || ""))}`; }}><input name="q" aria-label="Search" placeholder="Search people, institutes, services..." className="h-14 w-full rounded-xl border border-[#e1e0e5] bg-[#f0f0f5] pl-12 pr-4 text-sm outline-none transition focus:border-[#756548] focus:bg-white" /></form></div>
+        <div className="relative flex-1"><Search className="absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-[#8d8a91]" /><form onSubmit={(event) => { event.preventDefault(); const term = new FormData(event.currentTarget).get("q"); window.location.href = `/network?q=${encodeURIComponent(String(term || ""))}`; }}><input name="q" maxLength={100} aria-label="Search" placeholder="Search people, institutes, services..." className="h-14 w-full rounded-xl border border-[#e1e0e5] bg-[#f0f0f5] pl-12 pr-4 text-sm outline-none transition focus:border-[#756548] focus:bg-white" /></form></div>
         <span className="text-2xl text-[#756548]">♧</span>
       </div>
     </header>

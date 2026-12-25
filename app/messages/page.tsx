@@ -432,6 +432,7 @@ export default function MessagesPage() {
               <form onSubmit={sendMessage} className="flex gap-2 border-t border-[#ebe9e2] p-4">
                 <input
                   autoFocus
+                  maxLength={2000}
                   value={draft}
                   onChange={(event) => setDraft(event.target.value)}
                   onKeyDown={keyDown}

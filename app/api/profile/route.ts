@@ -3,6 +3,7 @@ import { connectDb } from "@/lib/server/db";
 import { User } from "@/lib/server/models";
 import { getAuthUser, readJson, serverError, unauthorized } from "@/lib/server/http";
 import { isValidId } from "@/lib/server/serialize";
+import { LIMITS, cleanSkills, nameError, textError } from "@/lib/limits";
 
 function publicProfile(user: Record<string, unknown>, includeEmail: boolean) {
   return {
@@ -48,26 +49,37 @@ export async function PATCH(request: Request) {
     if (!me) return unauthorized();
     const body = await readJson(request);
     const patch: Record<string, unknown> = {};
-    for (const [key, field] of [
-      ["name", "name"],
-      ["institute", "institute"],
-      ["degree", "degree"],
-      ["semester", "semester"],
-      ["city", "city"],
-      ["bio", "bio"],
-      ["work_wanted", "workWanted"],
-      ["avatar_url", "avatarUrl"],
+    for (const [key, field, label, max] of [
+      ["name", "name", "Full name", LIMITS.name],
+      ["institute", "institute", "Institute", LIMITS.institute],
+      ["degree", "degree", "Degree", LIMITS.degree],
+      ["semester", "semester", "Semester", LIMITS.semester],
+      ["city", "city", "City", LIMITS.city],
+      ["bio", "bio", "Short intro", LIMITS.bio],
+      ["work_wanted", "workWanted", "What work do you want?", LIMITS.workWanted],
+      ["avatar_url", "avatarUrl", "Profile picture link", LIMITS.avatarUrl],
     ] as const) {
-      if (typeof body[key] === "string") patch[field] = body[key].trim() || null;
+      if (body[key] === null) { patch[field] = null; continue; }
+      if (typeof body[key] !== "string") continue;
+      const value = body[key].trim();
+      const invalid = textError(label, value, max);
+      if (invalid) return NextResponse.json({ error: invalid }, { status: 400 });
+      patch[field] = value || null;
     }
-    if (Array.isArray(body.skills)) {
-      patch.skills = body.skills.filter((s: unknown) => typeof s === "string");
+    if (body.skills !== undefined) {
+      const { skills, error } = cleanSkills(body.skills);
+      if (error) return NextResponse.json({ error }, { status: 400 });
+      patch.skills = skills;
     }
-    if (patch.name === null) {
-      return NextResponse.json({ error: "Your name cannot be empty." }, { status: 400 });
+    if ("name" in patch) {
+      const invalid = nameError(String(patch.name || ""));
+      if (invalid) return NextResponse.json({ error: invalid }, { status: 400 });
+    }
+    if (typeof patch.avatarUrl === "string" && !patch.avatarUrl.startsWith("https://")) {
+      return NextResponse.json({ error: "Profile picture link must use https." }, { status: 400 });
     }
     await connectDb();
-    const user = await User.findByIdAndUpdate(me.id, patch, { new: true }).lean();
+    const user = await User.findByIdAndUpdate(me.id, patch, { new: true, runValidators: true }).lean();
     if (!user) return NextResponse.json({ error: "Profile not found." }, { status: 404 });
     return NextResponse.json({
       profile: publicProfile(user as Record<string, unknown>, true),

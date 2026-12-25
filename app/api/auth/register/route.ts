@@ -4,6 +4,7 @@ import { connectDb } from "@/lib/server/db";
 import { User } from "@/lib/server/models";
 import { issueOtp } from "@/lib/server/otp";
 import { readJson, serverError } from "@/lib/server/http";
+import { LIMITS, cleanSkills, emailError, nameError, optionalText, passwordError } from "@/lib/limits";
 
 export async function POST(request: Request) {
   try {
@@ -12,7 +13,26 @@ export async function POST(request: Request) {
     const email = String(body.email || "").trim().toLowerCase();
     const password = String(body.password || "");
     const role = ["Student", "Client", "Professor"].includes(body.role) ? body.role : "Student";
-    if (!name || !email || password.length < 8) return NextResponse.json({ error: "Name, email and an 8+ character password are required." }, { status: 400 });
+    const invalid = nameError(name) || emailError(email) || passwordError(password);
+    if (invalid) return NextResponse.json({ error: invalid }, { status: 400 });
+    const optional = [
+      ["Institute", body.institute, LIMITS.institute],
+      ["Degree", body.degree, LIMITS.degree],
+      ["Semester", body.semester, LIMITS.semester],
+      ["City", body.city, LIMITS.city],
+      ["Short intro", body.bio, LIMITS.bio],
+      ["What work do you want?", body.work_wanted, LIMITS.workWanted],
+      ["Company type", body.company_type, LIMITS.companyType],
+      ["Description", body.description, LIMITS.description],
+    ] as const;
+    const cleaned: Record<string, string | undefined> = {};
+    for (const [label, raw, max] of optional) {
+      const { value, error } = optionalText(label, raw, max);
+      if (error) return NextResponse.json({ error }, { status: 400 });
+      cleaned[label] = value;
+    }
+    const { skills, error: skillsInvalid } = cleanSkills(body.skills);
+    if (skillsInvalid) return NextResponse.json({ error: skillsInvalid }, { status: 400 });
     if (role === "Student" && !/\.(edu\.pk|ac\.pk)$/.test(email.split("@")[1] || "")) {
       return NextResponse.json({ error: "Students need a .edu.pk or .ac.pk email." }, { status: 400 });
     }
@@ -23,11 +43,11 @@ export async function POST(request: Request) {
       await User.create({
         name, email, role,
         passwordHash: await bcrypt.hash(password, 12),
-        institute: body.institute || undefined, degree: body.degree || undefined,
-        semester: body.semester || undefined, city: body.city || undefined,
-        skills: Array.isArray(body.skills) ? body.skills.filter((s: unknown) => typeof s === "string") : [],
-        bio: body.bio || undefined, workWanted: body.work_wanted || undefined,
-        companyType: body.company_type || undefined, description: body.description || undefined,
+        institute: cleaned["Institute"], degree: cleaned["Degree"],
+        semester: cleaned["Semester"], city: cleaned["City"],
+        skills,
+        bio: cleaned["Short intro"], workWanted: cleaned["What work do you want?"],
+        companyType: cleaned["Company type"], description: cleaned["Description"],
       });
     }
     const sent = await issueOtp(email, "signup");

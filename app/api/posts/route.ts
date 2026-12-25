@@ -3,6 +3,7 @@ import { connectDb } from "@/lib/server/db";
 import { Post, SavedPost } from "@/lib/server/models";
 import { getAuthUser, readJson, serverError, unauthorized } from "@/lib/server/http";
 import { escapeRegex, isValidId, serializePost } from "@/lib/server/serialize";
+import { LIMITS, textError } from "@/lib/limits";
 
 const POST_TYPES = ["post", "project", "gig", "request"];
 
@@ -18,6 +19,9 @@ export async function GET(request: Request) {
     const type = params.get("type");
     const author = params.get("author");
     const q = (params.get("q") || "").trim();
+    if (q.length > LIMITS.search) {
+      return NextResponse.json({ error: `Search is too long (${LIMITS.search} characters max).` }, { status: 400 });
+    }
     const mine = params.get("mine") === "1";
 
     const me = await getAuthUser();
@@ -61,12 +65,14 @@ export async function POST(request: Request) {
     if (postType !== "post" && !title) {
       return NextResponse.json({ error: "Add a title for this post type." }, { status: 400 });
     }
+    const invalid = textError("Title", title, LIMITS.postTitle) || textError("Description", text, LIMITS.postBody);
+    if (invalid) return NextResponse.json({ error: invalid }, { status: 400 });
 
     let price: number | undefined;
     if (body.price !== undefined && body.price !== null && body.price !== "") {
       price = Number(body.price);
-      if (!Number.isFinite(price) || price < 0) {
-        return NextResponse.json({ error: "Price must be a valid amount." }, { status: 400 });
+      if (!Number.isFinite(price) || price < 0 || price > LIMITS.priceMax) {
+        return NextResponse.json({ error: `Price must be between 0 and ${LIMITS.priceMax.toLocaleString("en-US")}.` }, { status: 400 });
       }
     }
 
@@ -75,7 +81,10 @@ export async function POST(request: Request) {
       if (!Array.isArray(body.media)) {
         return NextResponse.json({ error: "Media must be a list of files." }, { status: 400 });
       }
-      for (const item of body.media.slice(0, 10)) {
+      if (body.media.length > LIMITS.mediaMax) {
+        return NextResponse.json({ error: `Add at most ${LIMITS.mediaMax} photos or videos.` }, { status: 400 });
+      }
+      for (const item of body.media) {
         const url = String(item?.url || "").trim();
         let parsed: URL;
         try {
@@ -86,6 +95,11 @@ export async function POST(request: Request) {
         if (parsed.protocol !== "https:") {
           return NextResponse.json({ error: "Media links must use https." }, { status: 400 });
         }
+        const mediaInvalid =
+          textError("Media link", url, LIMITS.mediaUrl) ||
+          textError("Media name", String(item?.name || ""), LIMITS.mediaName) ||
+          textError("Media type", String(item?.type || ""), LIMITS.mediaType);
+        if (mediaInvalid) return NextResponse.json({ error: mediaInvalid }, { status: 400 });
         media.push({
           url,
           type: typeof item?.type === "string" && item.type ? item.type : "image",

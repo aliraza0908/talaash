@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/auth";
 import { generateAiContent } from "@/lib/ai";
+import { LIMITS } from "@/lib/limits";
 
 const requests = new Map<string, number[]>();
 const HOUR = 60 * 60 * 1000;
@@ -36,6 +37,9 @@ export async function POST(request: NextRequest) {
     }
     requests.set(userId, [...recent, now]);
     const body = await request.json();
+    if (JSON.stringify(body).length > LIMITS.aiPayload) {
+      return NextResponse.json({ error: "That request is too long." }, { status: 400 });
+    }
     if (!["analyzer", "bio", "gig"].includes(body.feature)) {
       return NextResponse.json({ error: "Unknown AI feature." }, { status: 400 });
     }

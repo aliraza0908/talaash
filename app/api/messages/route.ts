@@ -4,6 +4,7 @@ import { Conversation, Message, User } from "@/lib/server/models";
 import { getAuthUser, readJson, serverError, unauthorized } from "@/lib/server/http";
 import { isValidId, serializeCommentAuthor, serializeMessage, toIso } from "@/lib/server/serialize";
 import { notify } from "@/lib/server/notify";
+import { LIMITS, textError } from "@/lib/limits";
 
 export async function GET() {
   try {
@@ -59,12 +60,8 @@ export async function POST(request: Request) {
     const body = await readJson(request);
     const text = String(body.body || "").trim();
     if (!text) return NextResponse.json({ error: "Write a message first." }, { status: 400 });
-    if (text.length > 4000) {
-      return NextResponse.json(
-        { error: "Message is too long (4000 characters max)." },
-        { status: 400 },
-      );
-    }
+    const invalid = textError("Message", text, LIMITS.message);
+    if (invalid) return NextResponse.json({ error: invalid }, { status: 400 });
 
     await connectDb();
     let conversation;

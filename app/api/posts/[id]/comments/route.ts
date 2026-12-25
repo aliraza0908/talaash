@@ -4,6 +4,7 @@ import { Post, User } from "@/lib/server/models";
 import { getAuthUser, readJson, serverError, unauthorized } from "@/lib/server/http";
 import { isValidId, serializeCommentAuthor, toIso } from "@/lib/server/serialize";
 import { notify } from "@/lib/server/notify";
+import { LIMITS, textError } from "@/lib/limits";
 
 export async function POST(request: Request, { params }: { params: { id: string } }) {
   try {
@@ -15,9 +16,8 @@ export async function POST(request: Request, { params }: { params: { id: string 
     const body = await readJson(request);
     const text = String(body.body || "").trim();
     if (!text) return NextResponse.json({ error: "Write a comment first." }, { status: 400 });
-    if (text.length > 2000) {
-      return NextResponse.json({ error: "Comment is too long (2000 characters max)." }, { status: 400 });
-    }
+    const invalid = textError("Comment", text, LIMITS.comment);
+    if (invalid) return NextResponse.json({ error: invalid }, { status: 400 });
 
     await connectDb();
     const post = await Post.findById(params.id);

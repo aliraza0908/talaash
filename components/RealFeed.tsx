@@ -198,6 +198,7 @@ export default function RealFeed() {
             <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#8d8a91]" />
             <input
               aria-label="Search"
+              maxLength={100}
               value={search}
               onChange={(event) => setSearch(event.target.value)}
               onKeyDown={(event) => {
@@ -903,6 +904,7 @@ function PostCard({
           {userId ? (
             <form onSubmit={addComment} className="flex gap-2">
               <input
+                maxLength={1000}
                 value={comment}
                 onChange={(event) => setComment(event.target.value)}
                 placeholder="Write a comment..."
@@ -1063,6 +1065,7 @@ function PostComposer({
         </div>
         {postType !== "post" && (
           <input
+            maxLength={120}
             value={title}
             onChange={(event) => setTitle(event.target.value)}
             placeholder={`${typeLabels[postType]} title`}
@@ -1073,6 +1076,7 @@ function PostComposer({
           <input
             type="number"
             min="0"
+            max="10000000"
             value={price}
             onChange={(event) => setPrice(event.target.value)}
             placeholder={postType === "gig" ? "Starting price (USD)" : "Budget (USD, optional)"}
@@ -1081,6 +1085,7 @@ function PostComposer({
         )}
         <textarea
           required
+          maxLength={3000}
           value={body}
           onChange={(event) => setBody(event.target.value)}
           placeholder={
@@ -1092,6 +1097,7 @@ function PostComposer({
           }
           className="mt-4 min-h-36 w-full resize-none rounded-xl border border-slate-200 p-4 text-sm leading-6 outline-none focus:border-emerald-600"
         />
+        <p className="mt-1 text-right text-xs text-slate-400">{body.length}/3000</p>
         <label className="mt-4 flex cursor-pointer items-center justify-center gap-2 rounded-xl border border-dashed border-emerald-300 bg-emerald-50 p-4 text-sm font-bold text-emerald-800">
           <Upload className="h-4 w-4" /> Add photos or videos
           <input type="file" multiple accept="image/*,video/*" onChange={chooseFiles} className="hidden" />

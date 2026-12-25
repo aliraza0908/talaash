@@ -115,15 +115,15 @@ export default function ProfilePage() {
       <h2 className="font-display text-xl font-bold">Edit your profile</h2>
       <p className="mt-1 text-sm text-[#77747b]">This is what people see when they find you on Talaash.</p>
       <div className="mt-5 grid gap-4 sm:grid-cols-2">
-        <label className="block text-sm font-semibold">Full name<input name="name" required defaultValue={profile.name} className={`${inputClass} mt-1`} /></label>
-        <label className="block text-sm font-semibold">Institute<input name="institute" defaultValue={profile.institute || ""} placeholder="COMSATS University" className={`${inputClass} mt-1`} /></label>
-        <label className="block text-sm font-semibold">Degree / level<input name="degree" defaultValue={profile.degree || ""} placeholder="BS Computer Science" className={`${inputClass} mt-1`} /></label>
-        <label className="block text-sm font-semibold">Current semester<input name="semester" defaultValue={profile.semester || ""} placeholder="5th" className={`${inputClass} mt-1`} /></label>
-        <label className="block text-sm font-semibold">City<input name="city" defaultValue={profile.city || ""} placeholder="Sahiwal" className={`${inputClass} mt-1`} /></label>
-        <label className="block text-sm font-semibold">Skills (comma separated)<input name="skills" defaultValue={(profile.skills || []).join(", ")} placeholder="React, Python, UI design" className={`${inputClass} mt-1`} /></label>
+        <label className="block text-sm font-semibold">Full name<input name="name" required maxLength={60} defaultValue={profile.name} className={`${inputClass} mt-1`} /></label>
+        <label className="block text-sm font-semibold">Institute<input name="institute" maxLength={120} defaultValue={profile.institute || ""} placeholder="COMSATS University" className={`${inputClass} mt-1`} /></label>
+        <label className="block text-sm font-semibold">Degree / level<input name="degree" maxLength={80} defaultValue={profile.degree || ""} placeholder="BS Computer Science" className={`${inputClass} mt-1`} /></label>
+        <label className="block text-sm font-semibold">Current semester<input name="semester" maxLength={20} defaultValue={profile.semester || ""} placeholder="5th" className={`${inputClass} mt-1`} /></label>
+        <label className="block text-sm font-semibold">City<input name="city" maxLength={80} defaultValue={profile.city || ""} placeholder="Sahiwal" className={`${inputClass} mt-1`} /></label>
+        <label className="block text-sm font-semibold">Skills (comma separated, max 15)<input name="skills" maxLength={640} defaultValue={(profile.skills || []).join(", ")} placeholder="React, Python, UI design" className={`${inputClass} mt-1`} /></label>
       </div>
-      <label className="mt-4 block text-sm font-semibold">Short intro<textarea name="bio" defaultValue={profile.bio || ""} placeholder="A few words about what you make and care about" className={`${inputClass} mt-1 min-h-24 resize-none`} /></label>
-      <label className="mt-4 block text-sm font-semibold">What work do you want?<textarea name="work_wanted" defaultValue={profile.work_wanted || ""} placeholder="The kind of projects you want to take on" className={`${inputClass} mt-1 min-h-20 resize-none`} /></label>
+      <label className="mt-4 block text-sm font-semibold">Short intro<textarea name="bio" maxLength={500} defaultValue={profile.bio || ""} placeholder="A few words about what you make and care about" className={`${inputClass} mt-1 min-h-24 resize-none`} /><span className="mt-1 block text-right text-xs font-normal text-[#77747b]">500 characters max</span></label>
+      <label className="mt-4 block text-sm font-semibold">What work do you want?<textarea name="work_wanted" maxLength={500} defaultValue={profile.work_wanted || ""} placeholder="The kind of projects you want to take on" className={`${inputClass} mt-1 min-h-20 resize-none`} /><span className="mt-1 block text-right text-xs font-normal text-[#77747b]">500 characters max</span></label>
       <button disabled={saving} className="mt-5 flex items-center gap-2 rounded-xl bg-[#756548] px-5 py-3 text-sm font-bold text-white transition hover:bg-[#5f5238] disabled:opacity-60">{saving ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />} Save profile</button>
     </form>}
 

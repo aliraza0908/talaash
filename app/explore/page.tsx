@@ -135,6 +135,7 @@ export default function ExplorePage() {
         <div className={styles.searchRow}>
           <input
             type="text"
+            maxLength={100}
             className={styles.search}
             placeholder="Search gigs by title or seller..."
             value={search}

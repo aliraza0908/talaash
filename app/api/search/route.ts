@@ -3,11 +3,15 @@ import { connectDb } from "@/lib/server/db";
 import { Post, SavedPost, User } from "@/lib/server/models";
 import { getAuthUser, serverError } from "@/lib/server/http";
 import { escapeRegex, serializePost } from "@/lib/server/serialize";
+import { LIMITS } from "@/lib/limits";
 
 export async function GET(request: Request) {
   try {
     const q = (new URL(request.url).searchParams.get("q") || "").trim();
     if (!q) return NextResponse.json({ people: [], posts: [] });
+    if (q.length > LIMITS.search) {
+      return NextResponse.json({ error: `Search is too long (${LIMITS.search} characters max).` }, { status: 400 });
+    }
 
     const me = await getAuthUser();
     await connectDb();

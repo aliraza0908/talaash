@@ -272,6 +272,7 @@ export default function GigDetailPage({ params }: { params: { id: string } }) {
             <form onSubmit={addComment} className={styles.searchRow} style={{ marginTop: 16 }}>
               <input
                 className={styles.search}
+                maxLength={1000}
                 value={comment}
                 onChange={(event) => setComment(event.target.value)}
                 placeholder="Write a comment..."

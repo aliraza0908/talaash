@@ -1,15 +1,22 @@
 import mongoose, { Schema, models, model } from "mongoose";
+import { LIMITS } from "@/lib/limits";
 
 const userSchema = new Schema({
-  name: { type: String, required: true },
-  email: { type: String, required: true, unique: true, lowercase: true, index: true },
+  name: { type: String, required: true, maxlength: LIMITS.name },
+  email: { type: String, required: true, unique: true, lowercase: true, index: true, maxlength: LIMITS.email },
   passwordHash: { type: String, required: true },
   role: { type: String, enum: ["Student", "Client", "Professor", "Admin"], default: "Student", index: true },
   emailVerified: { type: Date, default: null },
-  institute: String, degree: String, semester: String, city: String,
-  skills: { type: [String], default: [] },
-  bio: String, workWanted: String, companyType: String, description: String,
-  avatarUrl: String,
+  institute: { type: String, maxlength: LIMITS.institute },
+  degree: { type: String, maxlength: LIMITS.degree },
+  semester: { type: String, maxlength: LIMITS.semester },
+  city: { type: String, maxlength: LIMITS.city },
+  skills: { type: [{ type: String, maxlength: LIMITS.skill }], default: [] },
+  bio: { type: String, maxlength: LIMITS.bio },
+  workWanted: { type: String, maxlength: LIMITS.workWanted },
+  companyType: { type: String, maxlength: LIMITS.companyType },
+  description: { type: String, maxlength: LIMITS.description },
+  avatarUrl: { type: String, maxlength: LIMITS.avatarUrl },
   verified: { type: Boolean, default: false },
   banned: { type: Boolean, default: false },
 }, { timestamps: true });
@@ -25,10 +32,12 @@ const otpSchema = new Schema({
 const postSchema = new Schema({
   authorId: { type: Schema.Types.ObjectId, ref: "User", required: true, index: true },
   postType: { type: String, enum: ["post", "project", "gig", "request"], default: "post", index: true },
-  title: String, body: { type: String, required: true }, price: Number,
-  media: { type: [{ url: String, type: String, name: String }], default: [] },
+  title: { type: String, maxlength: LIMITS.postTitle },
+  body: { type: String, required: true, maxlength: LIMITS.postBody },
+  price: { type: Number, min: 0, max: LIMITS.priceMax },
+  media: { type: [{ url: { type: String, maxlength: LIMITS.mediaUrl }, type: { type: String, maxlength: LIMITS.mediaType }, name: { type: String, maxlength: LIMITS.mediaName } }], default: [] },
   likes: [{ type: Schema.Types.ObjectId, ref: "User" }],
-  comments: [{ authorId: { type: Schema.Types.ObjectId, ref: "User" }, body: String, createdAt: { type: Date, default: Date.now } }],
+  comments: [{ authorId: { type: Schema.Types.ObjectId, ref: "User" }, body: { type: String, maxlength: LIMITS.comment }, createdAt: { type: Date, default: Date.now } }],
 }, { timestamps: true });
 postSchema.index({ createdAt: -1 });
 
@@ -47,7 +56,7 @@ const conversationSchema = new Schema({
 const messageSchema = new Schema({
   conversationId: { type: Schema.Types.ObjectId, ref: "Conversation", required: true, index: true },
   senderId: { type: Schema.Types.ObjectId, ref: "User", required: true },
-  body: { type: String, required: true },
+  body: { type: String, required: true, maxlength: LIMITS.message },
   readAt: Date,
 }, { timestamps: true });
 
