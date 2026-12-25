@@ -916,8 +916,14 @@ export default function ProfilePage({ viewedUserId }: { viewedUserId?: string } 
   )}
   {sheet === "share" && (
     <Sheet title="Share profile" onClose={() => setSheet("")}>
-      <p className="break-all rounded-xl bg-[#fbf9f4] p-3 text-sm font-semibold">{typeof window !== "undefined" ? publicUrl() : ""}</p>
-      <button type="button" onClick={() => { void copyLink(); setSheet(""); }} className="mt-4 w-full rounded-full bg-[#3d2f45] py-2.5 text-sm font-bold text-white">Copy link</button>
+      <div className="flex flex-col items-center">
+        {/* QR encodes only the public profile URL. */}
+        <img src={`https://api.qrserver.com/v1/create-qr-code/?size=220x220&margin=8&data=${encodeURIComponent(typeof window !== "undefined" ? publicUrl() : "")}`} alt="QR code for this profile" width={220} height={220} className="rounded-2xl border border-[#e7e1d3]" />
+        <p className="mt-2 text-xs font-semibold text-[#77747b]">Scan to open this profile</p>
+      </div>
+      <p className="mt-4 break-all rounded-xl bg-[#fbf9f4] p-3 text-sm font-semibold">{typeof window !== "undefined" ? publicUrl() : ""}</p>
+      <button type="button" onClick={() => void copyLink()} className="mt-4 w-full rounded-full bg-[#3d2f45] py-2.5 text-sm font-bold text-white">Copy link</button>
+      <button type="button" onClick={() => void shareProfile()} className="mt-2 w-full rounded-full border border-[#c9c4b8] py-2.5 text-sm font-bold text-[#55525b]">Share via apps</button>
       <a href={`https://wa.me/?text=${encodeURIComponent(`${displayName} on Talaash: ${typeof window !== "undefined" ? publicUrl() : ""}`)}`} target="_blank" rel="noreferrer" className="mt-2 block w-full rounded-full border border-[#c9c4b8] py-2.5 text-center text-sm font-bold text-[#55525b]">Share on WhatsApp</a>
     </Sheet>
   )}
