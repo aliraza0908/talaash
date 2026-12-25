@@ -27,11 +27,35 @@ export async function ensureAdmin(user: {
   email?: unknown;
   role?: unknown;
   banned?: unknown;
+  adminLevel?: unknown;
+  baseRole?: unknown;
 }): Promise<boolean> {
   if (user.banned) return false;
+  if (isAdminEmail(user.email)) {
+    // ADMIN_EMAIL accounts (Ali) are super admins; backfill level once.
+    if (user.role !== "Admin" || user.adminLevel !== "super") {
+      const baseRole = user.baseRole || (user.role && user.role !== "Admin" ? user.role : "Student");
+      await User.findByIdAndUpdate(user._id, { role: "Admin", baseRole, adminLevel: "super", verified: true });
+      user.role = "Admin"; user.adminLevel = "super";
+    }
+    return true;
+  }
   if (user.role === "Admin") return true;
-  if (!isAdminEmail(user.email)) return false;
-  await User.findByIdAndUpdate(user._id, { role: "Admin", verified: true });
-  user.role = "Admin";
-  return true;
+  // Pending admin invite for this email? Accept it on first admin check
+  // after signup/verification.
+  if (typeof user.email === "string") {
+    const { AdminInvite, grantAdmin, cleanPermissions } = await import("./admin-management");
+    const invite = await AdminInvite.findOne({
+      email: user.email.trim().toLowerCase(), status: "pending",
+      expiresAt: { $gt: new Date() },
+    }).lean() as { _id: unknown; level?: string; permissions?: unknown; invitedBy?: unknown } | null;
+    if (invite) {
+      await grantAdmin(user._id, invite.level === "super" ? "super" : "admin",
+        cleanPermissions(invite.permissions), invite.invitedBy);
+      await AdminInvite.findByIdAndUpdate(invite._id, { status: "accepted" });
+      user.role = "Admin";
+      return true;
+    }
+  }
+  return false;
 }
