@@ -20,8 +20,20 @@ const userSchema = new Schema({
   description: { type: String, maxlength: LIMITS.description },
   avatarUrl: { type: String, maxlength: LIMITS.avatarUrl },
   verified: { type: Boolean, default: false },
+  // Student verification: "email" = university email domain proves the
+  // institute; "card" = student-card photo reviewed by an admin.
+  // studentCardUrl is PRIVATE: only the admin API ever returns it.
+  studentVerificationMethod: { type: String, enum: ["email", "card", null], default: null },
+  studentVerificationStatus: { type: String, enum: ["not_required", "pending", "approved", "rejected"], default: "not_required", index: true },
+  rollNumber: { type: String, maxlength: LIMITS.rollNumber, uppercase: true, trim: true },
+  studentCardUrl: { type: String, maxlength: LIMITS.avatarUrl },
+  studentCardSubmittedAt: { type: Date, default: null },
+  studentCardReviewedAt: { type: Date, default: null },
+  studentCardRejectionReason: { type: String, maxlength: 500 },
   banned: { type: Boolean, default: false },
 }, { timestamps: true });
+
+userSchema.index({ institute: 1, rollNumber: 1 });
 
 const otpSchema = new Schema({
   email: { type: String, required: true, lowercase: true, index: true },

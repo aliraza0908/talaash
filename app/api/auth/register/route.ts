@@ -4,7 +4,8 @@ import { connectDb } from "@/lib/server/db";
 import { User } from "@/lib/server/models";
 import { issueOtp } from "@/lib/server/otp";
 import { readJson, serverError } from "@/lib/server/http";
-import { LIMITS, cleanSkills, emailError, nameError, optionalText, passwordError } from "@/lib/limits";
+import { LIMITS, cleanSkills, emailError, nameError, normalizeRollNumber, optionalText, passwordError, rollNumberError } from "@/lib/limits";
+import { studentCardUrlError } from "@/lib/server/student-verification";
 import { businessTypeError, degreeError, industryError, instituteError, instituteMismatchError, semesterError } from "@/lib/profile-options";
 
 export async function POST(request: Request) {
@@ -14,6 +15,8 @@ export async function POST(request: Request) {
     const email = String(body.email || "").trim().toLowerCase();
     const password = String(body.password || "");
     const role = ["Student", "Client", "Professor"].includes(body.role) ? body.role : "Student";
+    // Students verify either by university email or by student card.
+    const verificationMethod = role === "Student" && body.verification_method === "card" ? "card" : role === "Student" ? "email" : null;
     const invalid = nameError(name) || emailError(email) || passwordError(password);
     if (invalid) return NextResponse.json({ error: invalid }, { status: 400 });
     const optional = [
@@ -48,12 +51,21 @@ export async function POST(request: Request) {
         instituteError(cleaned["Institute"] || "") ||
         degreeError(cleaned["Degree"] || "") ||
         semesterError(cleaned["Semester"] || "") ||
-        (role === "Student" ? instituteMismatchError(cleaned["Institute"] || "", email) : null);
+        (role === "Student" && verificationMethod === "email" ? instituteMismatchError(cleaned["Institute"] || "", email) : null);
       if (formatInvalid) return NextResponse.json({ error: formatInvalid }, { status: 400 });
     }
     const { skills, error: skillsInvalid } = cleanSkills(body.skills);
     if (skillsInvalid) return NextResponse.json({ error: skillsInvalid }, { status: 400 });
-    if (role === "Student" && !/\.(edu\.pk|ac\.pk)$/.test(email.split("@")[1] || "")) {
+    if (role === "Student" && verificationMethod === "card") {
+      if (!cleaned["Institute"] || !cleaned["Degree"] || !cleaned["Semester"]) {
+        return NextResponse.json({ error: "Choose your institute, degree and semester for student-card verification." }, { status: 400 });
+      }
+      const rollInvalid = rollNumberError(body.roll_number);
+      if (rollInvalid) return NextResponse.json({ error: rollInvalid }, { status: 400 });
+      const cardInvalid = studentCardUrlError(body.student_card_url);
+      if (cardInvalid) return NextResponse.json({ error: cardInvalid }, { status: 400 });
+    }
+    if (role === "Student" && verificationMethod === "email" && !/\.(edu\.pk|ac\.pk)$/.test(email.split("@")[1] || "")) {
       return NextResponse.json({ error: "Students need a .edu.pk or .ac.pk email." }, { status: 400 });
     }
     const avatar = optionalText("Profile picture link", body.avatar_url, LIMITS.avatarUrl);
@@ -76,6 +88,13 @@ export async function POST(request: Request) {
       industry: role === "Client" ? cleaned["Industry"] : undefined,
       description: cleaned["Description"],
       avatarUrl: avatar.value,
+      studentVerificationMethod: verificationMethod,
+      studentVerificationStatus: verificationMethod === "card" ? "pending" : "not_required",
+      rollNumber: verificationMethod === "card" ? normalizeRollNumber(body.roll_number) : undefined,
+      studentCardUrl: verificationMethod === "card" ? String(body.student_card_url).trim() : undefined,
+      studentCardSubmittedAt: verificationMethod === "card" ? new Date() : undefined,
+      studentCardReviewedAt: undefined,
+      studentCardRejectionReason: undefined,
     };
     await connectDb();
     const existing = await User.findOne({ email });
@@ -95,7 +114,11 @@ export async function POST(request: Request) {
     }
     const sent = await issueOtp(email, "signup");
     if (!sent.sent) return NextResponse.json({ error: sent.error || "Verification email could not be sent." }, { status: 502 });
-    return NextResponse.json({ ok: true, message: "Verification code sent." });
+    return NextResponse.json({
+      ok: true,
+      message: "Verification code sent.",
+      student_verification: verificationMethod === "card" ? "pending" : verificationMethod === "email" ? "email" : null,
+    });
   } catch (error) {
     return serverError(error, "POST /api/auth/register");
   }

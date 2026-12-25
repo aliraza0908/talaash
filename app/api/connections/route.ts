@@ -4,11 +4,12 @@ import { Connection, User } from "@/lib/server/models";
 import { getAuthUser, readJson, serverError, unauthorized } from "@/lib/server/http";
 import { isValidId } from "@/lib/server/serialize";
 import { notify } from "@/lib/server/notify";
+import { verificationGate } from "@/lib/server/student-verification";
 
 async function populatedConnection(id: unknown) {
   return Connection.findById(id)
-    .populate("requesterId", "name role avatarUrl verified")
-    .populate("receiverId", "name role avatarUrl verified")
+    .populate("requesterId", "name role avatarUrl verified email institute studentVerificationMethod studentVerificationStatus")
+    .populate("receiverId", "name role avatarUrl verified email institute studentVerificationMethod studentVerificationStatus")
     .lean();
 }
 
@@ -21,8 +22,8 @@ export async function GET() {
       $or: [{ requesterId: me.id }, { receiverId: me.id }],
     })
       .sort({ createdAt: -1 })
-      .populate("requesterId", "name role avatarUrl verified")
-      .populate("receiverId", "name role avatarUrl verified")
+      .populate("requesterId", "name role avatarUrl verified email institute studentVerificationMethod studentVerificationStatus")
+      .populate("receiverId", "name role avatarUrl verified email institute studentVerificationMethod studentVerificationStatus")
       .lean();
     return NextResponse.json({ connections });
   } catch (error) {
@@ -34,6 +35,7 @@ export async function POST(request: Request) {
   try {
     const me = await getAuthUser();
     if (!me) return unauthorized();
+    const gate = await verificationGate(me.id); if (gate) return gate;
     const body = await readJson(request);
     const receiverId = body.receiver_id;
     if (!isValidId(receiverId) || receiverId === me.id) {
@@ -106,6 +108,7 @@ export async function PATCH(request: Request) {
   try {
     const me = await getAuthUser();
     if (!me) return unauthorized();
+    const gate = await verificationGate(me.id); if (gate) return gate;
     const body = await readJson(request);
     if (!isValidId(body.id)) {
       return NextResponse.json({ error: "Invalid request." }, { status: 400 });

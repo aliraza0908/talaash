@@ -5,6 +5,7 @@ import { getAuthUser, readJson, serverError, unauthorized } from "@/lib/server/h
 import { isValidId, serializeCommentAuthor, serializeMessage, toIso } from "@/lib/server/serialize";
 import { notify } from "@/lib/server/notify";
 import { LIMITS, textError } from "@/lib/limits";
+import { verificationGate } from "@/lib/server/student-verification";
 
 export async function GET() {
   try {
@@ -57,6 +58,7 @@ export async function POST(request: Request) {
   try {
     const me = await getAuthUser();
     if (!me) return unauthorized();
+    const gate = await verificationGate(me.id); if (gate) return gate;
     const body = await readJson(request);
     const text = String(body.body || "").trim();
     const rawAttachment =

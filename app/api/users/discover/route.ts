@@ -16,6 +16,8 @@ export async function GET() {
       _id: { $ne: me.id },
       emailVerified: { $ne: null },
       banned: { $ne: true },
+      // Card students appear only after admin approval.
+      studentVerificationStatus: { $nin: ["pending", "rejected"] },
     })
       .select("name role avatarUrl verified institute city skills companyName companyType industry")
       .sort({ createdAt: -1 })

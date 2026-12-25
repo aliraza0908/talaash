@@ -4,6 +4,7 @@ import { Post, SavedPost } from "@/lib/server/models";
 import { getAuthUser, readJson, serverError, unauthorized } from "@/lib/server/http";
 import { escapeRegex, isValidId, serializePost } from "@/lib/server/serialize";
 import { LIMITS, textError } from "@/lib/limits";
+import { verificationGate } from "@/lib/server/student-verification";
 
 const POST_TYPES = ["post", "project", "gig", "request"];
 
@@ -41,7 +42,7 @@ export async function GET(request: Request) {
     }
 
     const posts = await Post.find(query).sort({ createdAt: -1 }).limit(50)
-      .populate("authorId", "name role avatarUrl verified")
+      .populate("authorId", "name role avatarUrl verified email institute studentVerificationMethod studentVerificationStatus")
       .populate("comments.authorId", "name role avatarUrl")
       .populate("likes", "name avatarUrl").lean();
 
@@ -58,6 +59,7 @@ export async function POST(request: Request) {
   try {
     const me = await getAuthUser();
     if (!me) return unauthorized("Sign in to publish.");
+    const gate = await verificationGate(me.id); if (gate) return gate;
     const body = await readJson(request);
     const postType = POST_TYPES.includes(body.post_type) ? body.post_type : "post";
     const text = String(body.body || "").trim();
@@ -118,7 +120,7 @@ export async function POST(request: Request) {
     }).sort({ createdAt: -1 }).lean();
     if (duplicate) {
       const existing = await Post.findById(duplicate._id)
-        .populate("authorId", "name role avatarUrl verified")
+        .populate("authorId", "name role avatarUrl verified email institute studentVerificationMethod studentVerificationStatus")
         .populate("comments.authorId", "name role avatarUrl")
       .populate("likes", "name avatarUrl").lean();
       return NextResponse.json({ post: serializePost(existing, false), duplicate: true }, { status: 200 });
@@ -132,7 +134,7 @@ export async function POST(request: Request) {
       media,
     });
     const post = await Post.findById(created._id)
-      .populate("authorId", "name role avatarUrl verified")
+      .populate("authorId", "name role avatarUrl verified email institute studentVerificationMethod studentVerificationStatus")
       .populate("comments.authorId", "name role avatarUrl")
       .populate("likes", "name avatarUrl").lean();
     return NextResponse.json({ post: serializePost(post, false) }, { status: 201 });

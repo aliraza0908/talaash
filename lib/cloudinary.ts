@@ -67,3 +67,20 @@ export async function downloadPdfAttachment(url: string, name: string): Promise<
   link.remove();
   window.setTimeout(() => URL.revokeObjectURL(objectUrl), 4000);
 }
+
+/** Student-card photo: image-only, stored in its own folder. The URL is
+ * only ever returned by the admin API, never on a public profile. */
+export async function uploadStudentCard(file: File): Promise<string> {
+  const invalid = await validateUploadFile(file, "image");
+  if (invalid) throw new Error(invalid);
+  const form = new FormData();
+  form.append("file", file);
+  form.append("upload_preset", PRESET);
+  form.append("folder", "talaash-student-cards");
+  const response = await fetchWithTimeout(`https://api.cloudinary.com/v1_1/${CLOUD}/image/upload`, { method: "POST", body: form }, 60000);
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok || !payload.secure_url) {
+    throw new Error(payload?.error?.message || "Student card upload failed. Please try again.");
+  }
+  return payload.secure_url as string;
+}

@@ -5,11 +5,13 @@ import { getAuthUser, readJson, serverError, unauthorized } from "@/lib/server/h
 import { isValidId, serializeCommentAuthor, toIso } from "@/lib/server/serialize";
 import { notify } from "@/lib/server/notify";
 import { LIMITS, textError } from "@/lib/limits";
+import { verificationGate } from "@/lib/server/student-verification";
 
 export async function POST(request: Request, { params }: { params: { id: string } }) {
   try {
     const me = await getAuthUser();
     if (!me) return unauthorized("Sign in to comment.");
+    const gate = await verificationGate(me.id); if (gate) return gate;
     if (!isValidId(params.id)) {
       return NextResponse.json({ error: "Invalid post." }, { status: 400 });
     }

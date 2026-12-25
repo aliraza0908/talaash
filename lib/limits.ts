@@ -30,6 +30,7 @@ export const LIMITS = {
   message: 2000,
   search: 100,
   aiPayload: 5000,
+  rollNumber: 30,
 } as const;
 
 /** Returns an error message when a trimmed value is over its limit. */
@@ -172,4 +173,19 @@ export function optionalText(
   const value = raw.trim();
   const error = textError(label, value, max);
   return { value: value || undefined, error };
+}
+
+/** Roll number: 3-30 chars, letters/numbers plus - / . separators. */
+export function normalizeRollNumber(raw: unknown): string {
+  return String(raw || "").trim().toUpperCase().replace(/\s+/g, "");
+}
+export function rollNumberError(raw: unknown): string | null {
+  const roll = normalizeRollNumber(raw);
+  if (!roll) return "Enter your roll number exactly as printed on your student card.";
+  if (roll.length < 3 || roll.length > LIMITS.rollNumber) return `Roll number must be 3-${LIMITS.rollNumber} characters.`;
+  if (!/^[A-Z0-9][A-Z0-9\-\/.]*[A-Z0-9]$/.test(roll) || roll.includes("..") || roll.includes("//") || roll.includes("--")) {
+    return "Roll number format is not valid. Use letters, numbers, hyphens or slashes only, for example FA24-BSE-105.";
+  }
+  if (!/\d/.test(roll)) return "Roll number must contain at least one number.";
+  return null;
 }

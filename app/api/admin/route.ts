@@ -5,6 +5,8 @@ import { notify } from "@/lib/server/notify";
 import { ensureAdmin } from "@/lib/server/admin";
 import { getAuthUser, readJson, serverError, unauthorized } from "@/lib/server/http";
 import { isValidId, serializePost, toIso } from "@/lib/server/serialize";
+import { duplicateRollFlag, studentVerification } from "@/lib/server/student-verification";
+import { sendEmail } from "@/lib/server/email";
 
 /** Returns the admin user id, or a NextResponse error (401/403). */
 async function requireAdmin() {
@@ -26,7 +28,7 @@ export async function GET() {
     const { me, error } = await requireAdmin();
     if (error || !me) return error;
 
-    const [users, posts, gigs, messages, userRows, postRows, escrowRows] = await Promise.all([
+    const [users, posts, gigs, messages, userRows, postRows, escrowRows, cardRows] = await Promise.all([
       User.countDocuments({}),
       Post.countDocuments({}),
       Post.countDocuments({ postType: "gig" }),
@@ -39,7 +41,7 @@ export async function GET() {
       Post.find({})
         .sort({ createdAt: -1 })
         .limit(20)
-        .populate("authorId", "name role avatarUrl verified")
+        .populate("authorId", "name role avatarUrl verified email institute studentVerificationMethod studentVerificationStatus")
         .populate("comments.authorId", "name role avatarUrl")
       .populate("likes", "name avatarUrl")
         .lean(),
@@ -49,6 +51,13 @@ export async function GET() {
         .populate("postId", "title")
         .populate("buyerId", "name email")
         .populate("sellerId", "name email")
+        .lean(),
+      // Student-card queue: pending first. Card image URL is returned
+      // ONLY in this admin response, never on public profiles.
+      User.find({ studentVerificationMethod: "card", studentVerificationStatus: { $in: ["pending", "rejected", "approved"] } })
+        .select("name email institute degree semester rollNumber studentCardUrl studentVerificationStatus studentCardSubmittedAt studentCardReviewedAt studentCardRejectionReason avatarUrl")
+        .sort({ studentVerificationStatus: 1, studentCardSubmittedAt: -1 })
+        .limit(100)
         .lean(),
     ]);
 
@@ -61,7 +70,28 @@ export async function GET() {
       saved = new Set(rows.map((row: { postId: unknown }) => String(row.postId)));
     }
 
+    const cardQueue = await Promise.all(
+      [...cardRows]
+        .sort((a: Record<string, any>, b: Record<string, any>) =>
+          (a.studentVerificationStatus === "pending" ? 0 : 1) - (b.studentVerificationStatus === "pending" ? 0 : 1))
+        .map(async (row: Record<string, any>) => ({
+          user_id: String(row._id),
+          name: row.name,
+          email: row.email,
+          institute: row.institute || null,
+          degree: row.degree || null,
+          semester: row.semester || null,
+          roll_number: row.rollNumber || null,
+          card_url: row.studentCardUrl || null,
+          status: row.studentVerificationStatus,
+          submitted_at: toIso(row.studentCardSubmittedAt),
+          reviewed_at: toIso(row.studentCardReviewedAt),
+          rejection_reason: row.studentCardRejectionReason || null,
+          duplicate_roll: await duplicateRollFlag(row._id, row.institute, row.rollNumber),
+        })),
+    );
     return NextResponse.json({
+      student_cards: cardQueue,
       stats: { users, posts, gigs, messages },
       users: userRows.map((user: Record<string, any>) => ({
         id: String(user._id),
@@ -102,6 +132,40 @@ export async function PATCH(request: Request) {
     if (error || !me) return error;
 
     const body = await readJson(request);
+
+    // Student-card decision: approve unlocks the account + badge;
+    // reject keeps browse-only access with a reason the student sees.
+    if (body.student_card_user_id) {
+      if (!isValidId(body.student_card_user_id)) {
+        return NextResponse.json({ error: "Invalid student." }, { status: 400 });
+      }
+      const decision = String(body.student_card_decision || "");
+      if (!["approved", "rejected"].includes(decision)) {
+        return NextResponse.json({ error: "Choose approve or reject." }, { status: 400 });
+      }
+      const reason = String(body.student_card_reason || "").trim().slice(0, 500);
+      if (decision === "rejected" && reason.length < 3) {
+        return NextResponse.json({ error: "Write a short reason so the student knows what to fix." }, { status: 400 });
+      }
+      const student = await User.findById(body.student_card_user_id);
+      if (!student || student.studentVerificationMethod !== "card") {
+        return NextResponse.json({ error: "Student-card application not found." }, { status: 404 });
+      }
+      student.studentVerificationStatus = decision;
+      student.studentCardReviewedAt = new Date();
+      student.studentCardRejectionReason = decision === "rejected" ? reason : undefined;
+      await student.save();
+      const text = decision === "approved"
+        ? "Your student card is verified. Your Talaash account is fully active now."
+        : `Your student card could not be approved: ${reason} Upload a clearer card photo from your profile.`;
+      await notify(String(student._id), "student_verification", text, "/profile", me.id);
+      await sendEmail(
+        student.email,
+        decision === "approved" ? "Your Talaash student verification is approved" : "Your Talaash student verification needs a clearer card",
+        `<div style="font-family:sans-serif"><h2>${decision === "approved" ? "Student verification approved" : "Student verification update"}</h2><p>${text}</p><p><a href="https://talaash.microx.tech/profile">Open your Talaash profile</a></p></div>`,
+      ).catch(() => ({ sent: false }));
+      return NextResponse.json({ ok: true, status: decision });
+    }
 
     // Escrow verification queue: pending_verification -> funded/rejected,
     // funded -> released/refunded. Every step notifies both parties.

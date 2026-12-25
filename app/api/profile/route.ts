@@ -4,7 +4,8 @@ import { User } from "@/lib/server/models";
 import { getAuthUser, readJson, serverError, unauthorized } from "@/lib/server/http";
 import { isValidId } from "@/lib/server/serialize";
 import { ensureAdmin, isAdminEmail } from "@/lib/server/admin";
-import { LIMITS, cleanSkills, nameError, textError } from "@/lib/limits";
+import { LIMITS, cleanSkills, nameError, normalizeRollNumber, rollNumberError, textError } from "@/lib/limits";
+import { isTrusted, studentVerification } from "@/lib/server/student-verification";
 import { businessTypeError, degreeError, industryError, instituteError, instituteMatchesEmail, instituteMismatchError, semesterError } from "@/lib/profile-options";
 
 function publicProfile(user: Record<string, unknown>, includeEmail: boolean) {
@@ -26,7 +27,19 @@ function publicProfile(user: Record<string, unknown>, includeEmail: boolean) {
     company_type: user.companyType || null,
     industry: user.industry || null,
     description: user.description || null,
-    verified: Boolean(user.verified),
+    verified: isTrusted(user),
+    // Public badge only; card image and roll number never leave the
+    // owner/admin views below.
+    verification_badge: studentVerification(user).badge,
+    student_verification_status: studentVerification(user).status,
+    student_verification_method: studentVerification(user).method,
+    ...(includeEmail
+      ? {
+          roll_number: user.rollNumber || null,
+          student_card_submitted: Boolean(user.studentCardUrl),
+          student_card_rejection_reason: user.studentCardRejectionReason || null,
+        }
+      : {}),
     is_admin: user.role === "Admin" || isAdminEmail(user.email),
     // Honest check only: the account email domain matches the institute.
     institute_verified: instituteMatchesEmail(String(user.institute || ""), String(user.email || "")),
@@ -100,13 +113,29 @@ export async function PATCH(request: Request) {
       businessTypeError(String(patch.companyType || "")) ||
       industryError(String(patch.industry || ""));
     if (formatInvalid) return NextResponse.json({ error: formatInvalid }, { status: 400 });
+    if (body.roll_number !== undefined) {
+      const rollInvalid = rollNumberError(body.roll_number);
+      if (rollInvalid) return NextResponse.json({ error: rollInvalid }, { status: 400 });
+      patch.rollNumber = normalizeRollNumber(body.roll_number);
+    }
     await connectDb();
-    if (typeof patch.institute === "string" && patch.institute) {
-      const meRow = await User.findById(me.id).select("email role").lean();
-      if (meRow?.role === "Student") {
-        const mismatch = instituteMismatchError(patch.institute, String(meRow.email || ""));
-        if (mismatch) return NextResponse.json({ error: mismatch }, { status: 400 });
-      }
+    const meRow = await User.findById(me.id)
+      .select("email role institute rollNumber studentVerificationMethod studentVerificationStatus")
+      .lean();
+    if (typeof patch.institute === "string" && patch.institute && meRow?.role === "Student" && meRow.studentVerificationMethod !== "card") {
+      const mismatch = instituteMismatchError(patch.institute, String(meRow.email || ""));
+      if (mismatch) return NextResponse.json({ error: mismatch }, { status: 400 });
+    }
+    // Changing institute or roll number after card approval means the
+    // approved card no longer matches: back to pending review.
+    if (
+      meRow?.studentVerificationMethod === "card" &&
+      meRow.studentVerificationStatus === "approved" &&
+      ((typeof patch.institute === "string" && patch.institute && patch.institute !== meRow.institute) ||
+        (typeof patch.rollNumber === "string" && patch.rollNumber !== (meRow.rollNumber || "")))
+    ) {
+      patch.studentVerificationStatus = "pending";
+      patch.studentCardReviewedAt = null;
     }
     const user = await User.findByIdAndUpdate(me.id, patch, { new: true, runValidators: true }).lean();
     if (!user) return NextResponse.json({ error: "Profile not found." }, { status: 404 });

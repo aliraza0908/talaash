@@ -21,6 +21,7 @@ export async function GET(request: Request) {
     const people = await User.find({
       emailVerified: { $ne: null },
       banned: { $ne: true },
+      studentVerificationStatus: { $nin: ["pending", "rejected"] },
       $or: [{ name: pattern }, { institute: pattern }, { skills: pattern }, { companyName: pattern }, { industry: pattern }, { city: pattern }],
     })
       .select("name role avatarUrl verified institute skills companyName companyType industry city")
@@ -31,7 +32,7 @@ export async function GET(request: Request) {
     const posts = await Post.find({ $or: [{ title: pattern }, { body: pattern }] })
       .sort({ createdAt: -1 })
       .limit(20)
-      .populate("authorId", "name role avatarUrl verified")
+      .populate("authorId", "name role avatarUrl verified email institute studentVerificationMethod studentVerificationStatus")
       .populate("comments.authorId", "name role avatarUrl")
       .populate("likes", "name avatarUrl")
       .lean();

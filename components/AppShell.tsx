@@ -1,6 +1,7 @@
 "use client";
 
-import { ReactNode, useState } from "react";
+import { ReactNode, useEffect, useState } from "react";
+import { fetchWithTimeout } from "@/lib/client";
 import Link from "next/link";
 import { BriefcaseBusiness, Grid2X2, Home, Menu, MessageCircle, Search, Share2, Sparkles, Users, X } from "lucide-react";
 
@@ -14,6 +15,17 @@ const links = [
 
 export default function AppShell({ children, active = "My feed" }: { children: ReactNode; active?: string }) {
   const [menuOpen, setMenuOpen] = useState(false);
+  const [verificationPending, setVerificationPending] = useState(false);
+  useEffect(() => {
+    fetchWithTimeout("/api/profile", { cache: "no-store" })
+      .then(async (response) => {
+        if (!response.ok) return;
+        const payload = await response.json().catch(() => ({}));
+        const profile = payload.profile || {};
+        setVerificationPending(profile.student_verification_method === "card" && profile.student_verification_status !== "approved");
+      })
+      .catch(() => undefined);
+  }, []);
   return <div className="min-h-screen bg-[#f7f7f2] text-[#29282d]">
     <header className="sticky top-0 z-30 bg-[#f7f7f2]">
       <div className="flex h-16 items-center justify-between border-b border-[#e6e5df] px-5 sm:px-8">
@@ -28,6 +40,7 @@ export default function AppShell({ children, active = "My feed" }: { children: R
         <span className="text-2xl text-[#756548]">♧</span>
       </div>
     </header>
+    {verificationPending && <div className="border-b border-amber-200 bg-amber-50 px-5 py-3 text-center text-sm font-semibold text-amber-900">Verification pending hai. Verification ke baad account active ho jayega. <a href="/profile" className="underline">Profile kholein</a></div>}
     <div className="mx-auto max-w-7xl">{children}</div>
     <nav className="fixed bottom-0 left-0 right-0 z-30 grid grid-cols-5 border-t border-[#dedee4] bg-[#fafaff] px-2 py-2 shadow-[0_-8px_24px_rgba(45,42,50,.08)] sm:hidden">{[{ href: "/feed", label: "Feed", icon: Home }, { href: "/explore", label: "Gigs", icon: BriefcaseBusiness }, { href: "/saved", label: "Saved", icon: Grid2X2 }, { href: "/network", label: "Network", icon: Users }, { href: "/messages", label: "Messages", icon: MessageCircle }].map(({ href, label, icon: Icon }) => <Link key={href} href={href} className={`flex flex-col items-center gap-1 py-1 text-[10px] ${active === label || (active === "My feed" && label === "Feed") ? "text-[#403653]" : "text-[#9b9ba4]"}`}><Icon className="h-6 w-6" /><span>{label}</span></Link>)}</nav>
     {menuOpen && <div className="fixed inset-0 z-50 bg-[#29242f]/45" onClick={() => setMenuOpen(false)}><aside onClick={(event) => event.stopPropagation()} className="flex h-full w-[min(84vw,396px)] flex-col overflow-y-auto bg-[#29242f] px-7 py-8 text-[#f4f0e9] shadow-2xl">

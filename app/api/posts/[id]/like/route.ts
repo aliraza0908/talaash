@@ -4,11 +4,13 @@ import { Post, User } from "@/lib/server/models";
 import { getAuthUser, serverError, unauthorized } from "@/lib/server/http";
 import { isValidId } from "@/lib/server/serialize";
 import { notify } from "@/lib/server/notify";
+import { verificationGate } from "@/lib/server/student-verification";
 
 export async function POST(_request: Request, { params }: { params: { id: string } }) {
   try {
     const me = await getAuthUser();
     if (!me) return unauthorized("Sign in to like posts.");
+    const gate = await verificationGate(me.id); if (gate) return gate;
     if (!isValidId(params.id)) {
       return NextResponse.json({ error: "Invalid post." }, { status: 400 });
     }

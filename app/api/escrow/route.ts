@@ -5,6 +5,7 @@ import { getAuthUser, readJson, serverError, unauthorized } from "@/lib/server/h
 import { isValidId, toIso } from "@/lib/server/serialize";
 import { notify } from "@/lib/server/notify";
 import { LIMITS } from "@/lib/limits";
+import { verificationGate } from "@/lib/server/student-verification";
 
 // Manual JazzCash/Easypaisa escrow, same pattern as the Talaash app:
 // buyer pays the Talaash escrow number, submits the TID here, an admin
@@ -54,6 +55,7 @@ export async function POST(request: Request) {
   try {
     const me = await getAuthUser();
     if (!me) return unauthorized("Sign in to fund escrow.");
+    const gate = await verificationGate(me.id); if (gate) return gate;
     const body = await readJson(request);
     const postId = String(body.post_id || "");
     const method = String(body.method || "");

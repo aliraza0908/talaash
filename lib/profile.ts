@@ -23,6 +23,12 @@ export type ProfileRow = {
   verified?: boolean;
   institute_verified?: boolean;
   is_admin?: boolean;
+  verification_badge?: string | null;
+  student_verification_status?: string | null;
+  student_verification_method?: string | null;
+  roll_number?: string | null;
+  student_card_submitted?: boolean;
+  student_card_rejection_reason?: string | null;
 };
 
 /** Tolerate raw Mongoose shapes (avatarUrl/_id) while the API settles. */
@@ -50,6 +56,12 @@ export function normalizeProfile(raw: unknown): ProfileRow | null {
     verified: Boolean(r.verified),
     institute_verified: Boolean(r.institute_verified),
     is_admin: Boolean(r.is_admin || r.isAdmin || r.role === "Admin" || r.role === "admin"),
+    verification_badge: str(r.verification_badge),
+    student_verification_status: str(r.student_verification_status),
+    student_verification_method: str(r.student_verification_method),
+    roll_number: str(r.roll_number),
+    student_card_submitted: Boolean(r.student_card_submitted),
+    student_card_rejection_reason: str(r.student_card_rejection_reason),
   };
 }
 

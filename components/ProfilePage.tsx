@@ -3,7 +3,7 @@
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { fetchWithTimeout, sizedImage, validateUploadFile } from "@/lib/client";
 import { BriefcaseBusiness, Camera, FileText, LoaderCircle, MessageCircle, Save, UserPlus } from "lucide-react";
-import { uploadToCloudinary } from "@/lib/cloudinary";
+import { uploadStudentCard, uploadToCloudinary } from "@/lib/cloudinary";
 import type { ProfileRow } from "@/lib/profile";
 import AppShell from "@/components/AppShell";
 import { BUSINESS_TYPES, DEGREES, INDUSTRIES, OTHER_PREFIX, SEMESTERS, UNIVERSITIES } from "@/lib/profile-options";
@@ -23,6 +23,8 @@ export default function ProfilePage({ viewedUserId }: { viewedUserId?: string } 
   const [notice, setNotice] = useState("");
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState(false);
+  const [cardFile, setCardFile] = useState<File | null>(null);
+  const [cardBusy, setCardBusy] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const isOwn = ownUserId !== null && ownUserId === profileId;
 
@@ -108,6 +110,7 @@ export default function ProfilePage({ viewedUserId }: { viewedUserId?: string } 
       skills: String(data.get("skills") || "").split(",").map((skill) => skill.trim()).filter(Boolean),
       bio: String(data.get("bio") || "").trim() || null,
       work_wanted: String(data.get("work_wanted") || "").trim() || null,
+      roll_number: String(data.get("roll_number") || "").trim() || undefined,
       company_name: String(data.get("company_name") || "").trim() || null,
       company_type: String(data.get("company_type") || "").trim() || null,
       industry: String(data.get("industry") || "").trim() || null,
@@ -138,6 +141,30 @@ export default function ProfilePage({ viewedUserId }: { viewedUserId?: string } 
     } finally { setUploading(false); }
   }
 
+  async function submitCard() {
+    if (!profile || !cardFile) { setError("Student card ki tasveer lagayein."); return; }
+    const roll = String(profile.roll_number || "").trim();
+    if (!roll) { setError("Pehle roll number profile mein likh kar save karein."); return; }
+    setCardBusy(true); setError(""); setNotice("");
+    try {
+      const url = await uploadStudentCard(cardFile);
+      const response = await fetchWithTimeout("/api/student-verification", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ student_card_url: url, roll_number: roll, institute: profile.institute || undefined }) });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) setError(payload.error || "Student card submit nahi ho saka.");
+      else { setProfile({ ...profile, student_verification_method: "card", student_verification_status: "pending", student_card_submitted: true, student_card_rejection_reason: null }); setCardFile(null); setNotice("Student card submit ho gaya hai. Verification ke baad account active ho jayega."); }
+    } catch (uploadError) { setError(uploadError instanceof Error ? uploadError.message : "Student card upload nahi ho saka."); }
+    finally { setCardBusy(false); }
+  }
+  async function deleteCard() {
+    if (!profile || !window.confirm("Student card ki tasveer delete kar dein?")) return;
+    setCardBusy(true); setError(""); setNotice("");
+    const response = await fetchWithTimeout("/api/student-verification", { method: "DELETE" });
+    const payload = await response.json().catch(() => ({}));
+    setCardBusy(false);
+    if (!response.ok) setError(payload.error || "Card delete nahi ho saka.");
+    else { setProfile({ ...profile, student_card_submitted: false, student_verification_status: payload.student_verification_status || profile.student_verification_status }); setNotice(payload.message || "Card delete ho gaya hai."); }
+  }
+
   return <AppShell active="Profile"><main className="min-h-screen px-5 py-10 pb-28 text-[#29282d] sm:px-8"><div className="mx-auto max-w-3xl">
     <section className="rounded-2xl bg-[#302b36] p-7 text-white shadow-sm"><div className="flex items-start justify-between gap-4"><div className="flex items-center gap-5">
       <div className="relative shrink-0">
@@ -145,12 +172,14 @@ export default function ProfilePage({ viewedUserId }: { viewedUserId?: string } 
         {isOwn && <button type="button" aria-label="Change profile picture" disabled={uploading} onClick={() => fileRef.current?.click()} className="absolute -bottom-2 -right-2 flex h-9 w-9 items-center justify-center rounded-full bg-[#d6cba3] text-[#302b36] shadow transition hover:scale-105 disabled:opacity-60">{uploading ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Camera className="h-4 w-4" />}</button>}
         <input ref={fileRef} type="file" accept="image/jpeg,image/png,image/webp" className="hidden" onChange={(event) => { const file = event.target.files?.[0]; if (file) void uploadAvatar(file); event.target.value = ""; }} />
       </div>
-      <div><h1 className="text-4xl font-normal">{profile?.name || "Your profile"}</h1><p className="mt-2 text-sm text-[#c5bfca]">{profile?.role || "Member"}{profile?.role === "Client" ? `${profile.company_name ? ` · ${profile.company_name}` : ""}${profile.company_type ? ` · ${profile.company_type}` : ""}${profile.industry ? ` · ${profile.industry}` : ""}` : `${profile?.degree ? ` · ${profile.degree.replace("Other: ", "")}` : ""}${profile?.semester ? ` · ${profile.semester} semester` : ""}${profile?.institute ? ` · ${profile.institute.replace("Other: ", "")}` : ""}`}{profile?.city ? ` · ${profile.city}` : ""}</p>{profile?.work_wanted && <p className="mt-2 max-w-md text-sm leading-6 text-[#e6e0ea]">Looking for: {profile.work_wanted}</p>}{(profile?.description || profile?.bio) && <p className="mt-3 max-w-md text-sm leading-6 text-[#e6e0ea]">{profile.description || profile.bio}</p>}{profile?.skills && profile.skills.length > 0 && <div className="mt-3 flex flex-wrap gap-2">{profile.skills.map((skill) => <span key={skill} className="rounded-full bg-white/10 px-3 py-1 text-xs font-semibold">{skill}</span>)}</div>}</div>
+      <div><h1 className="text-4xl font-normal">{profile?.name || "Your profile"}</h1><p className="mt-2 text-sm text-[#c5bfca]">{profile?.role || "Member"}{profile?.role === "Client" ? `${profile.company_name ? ` · ${profile.company_name}` : ""}${profile.company_type ? ` · ${profile.company_type}` : ""}${profile.industry ? ` · ${profile.industry}` : ""}` : `${profile?.degree ? ` · ${profile.degree.replace("Other: ", "")}` : ""}${profile?.semester ? ` · ${profile.semester} semester` : ""}${profile?.institute ? ` · ${profile.institute.replace("Other: ", "")}` : ""}`}{profile?.city ? ` · ${profile.city}` : ""}</p>{profile?.verification_badge && <p className="mt-2 inline-flex rounded-full bg-emerald-100 px-3 py-1 text-xs font-bold text-emerald-800">✓ {profile.verification_badge}</p>}{profile?.work_wanted && <p className="mt-2 max-w-md text-sm leading-6 text-[#e6e0ea]">Looking for: {profile.work_wanted}</p>}{(profile?.description || profile?.bio) && <p className="mt-3 max-w-md text-sm leading-6 text-[#e6e0ea]">{profile.description || profile.bio}</p>}{profile?.skills && profile.skills.length > 0 && <div className="mt-3 flex flex-wrap gap-2">{profile.skills.map((skill) => <span key={skill} className="rounded-full bg-white/10 px-3 py-1 text-xs font-semibold">{skill}</span>)}</div>}</div>
     </div>{!isOwn && profileId && <div className="flex shrink-0 gap-2"><button onClick={() => void connect()} disabled={connectionStatus !== null} className="rounded-lg bg-[#d6cba3] px-3 py-2 text-xs font-bold text-[#302b36] disabled:opacity-60"><UserPlus className="mr-1 inline h-3.5 w-3.5" />{connectionStatus || "Connect"}</button><a href={`/messages?to=${profileId}`} className="rounded-lg bg-white/10 px-3 py-2 text-xs font-bold text-white"><MessageCircle className="mr-1 inline h-3.5 w-3.5" />Message</a></div>}</div></section>
 
     {error && <p className="mt-5 rounded-xl border border-red-200 bg-red-50 p-4 text-sm font-semibold text-red-700">{error}</p>}
     {notice && <p className="mt-5 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm font-semibold text-emerald-800">{notice}</p>}
 
+    {isOwn && profile && profile.role === "Student" && !profile.verification_badge && <section className="mt-6 rounded-2xl border border-amber-200 bg-amber-50 p-5 shadow-sm"><h2 className="font-display text-xl font-bold text-amber-950">Student verification</h2>{profile.student_verification_status === "pending" ? <p className="mt-2 text-sm font-semibold text-amber-900">Verification pending hai. Verification ke baad account active ho jayega.</p> : profile.student_verification_status === "rejected" ? <p className="mt-2 text-sm font-semibold text-red-700">{profile.student_card_rejection_reason || "Student card approve nahi hua. Dobara saaf tasveer lagayein."}</p> : <p className="mt-2 text-sm text-amber-900">Student card ki tasveer lagayein, verification ke baad account active ho jayega.</p>}<div className="mt-4 flex flex-wrap items-center gap-3"><input type="file" accept="image/jpeg,image/png,image/webp" onChange={(event) => setCardFile(event.target.files?.[0] || null)} className="text-sm" /><button type="button" disabled={cardBusy || !cardFile} onClick={() => void submitCard()} className="rounded-xl bg-[#756548] px-4 py-2.5 text-sm font-bold text-white disabled:opacity-50">{cardBusy ? "Submit ho raha hai..." : "Student card submit karein"}</button>{profile.student_card_submitted && <button type="button" disabled={cardBusy} onClick={() => void deleteCard()} className="rounded-xl border border-red-200 bg-white px-4 py-2.5 text-sm font-bold text-red-700 disabled:opacity-50">Card delete karein</button>}</div>{!profile.roll_number && <p className="mt-3 text-xs font-semibold text-amber-900">Pehle neeche profile mein roll number likh kar save karein, phir card submit karein.</p>}</section>}
+    {isOwn && profile && profile.role === "Student" && profile.verification_badge && profile.student_card_submitted && <section className="mt-6 rounded-2xl border border-[#deddd8] bg-white p-5 shadow-sm"><p className="text-sm font-semibold">Student card ki tasveer account par lagi hui hai.</p><button type="button" disabled={cardBusy} onClick={() => void deleteCard()} className="mt-3 rounded-xl border border-red-200 px-4 py-2.5 text-sm font-bold text-red-700 disabled:opacity-50">Card delete karein</button></section>}
     {isOwn && profile && (() => { const checks = [profile.avatar_url, profile.bio || profile.description, profile.city, profile.skills?.length, profile.role === "Client" ? profile.company_name : profile.institute, profile.role === "Client" ? profile.company_type : profile.degree]; const done = checks.filter(Boolean).length; const pct = Math.round((done / checks.length) * 100); return <section className="mt-6 rounded-2xl border border-[#deddd8] bg-white p-5 shadow-sm"><div className="flex items-center justify-between"><strong>Profile completeness</strong><span className="text-sm font-bold text-[#756548]">{pct}%</span></div><div className="mt-2 h-2 overflow-hidden rounded-full bg-[#efeee9]"><div className="h-full rounded-full bg-[#756548]" style={{ width: `${pct}%` }} /></div><p className="mt-2 text-xs text-[#77747b]">{pct === 100 ? "Your profile is complete." : "Add your photo, intro, city, skills and institute/company details so people can trust and find you."}</p></section>; })()}
     {isOwn && profile && <form onSubmit={saveProfile} onChange={(event) => { try { const data = new FormData(event.currentTarget); localStorage.setItem("talaash-profile-draft", JSON.stringify(Object.fromEntries(data.entries()))); } catch { /* ignore */ } }} className="mt-6 rounded-2xl border border-[#deddd8] bg-white p-6 shadow-sm">
       <h2 className="font-display text-xl font-bold">Edit your profile</h2>
@@ -159,6 +188,7 @@ export default function ProfilePage({ viewedUserId }: { viewedUserId?: string } 
         <label className="block text-sm font-semibold">Full name<input name="name" required autoComplete="name" maxLength={60} defaultValue={profile.name} className={`${inputClass} mt-1`} /></label>
         {profile.role === "Client" ? <><label className="block text-sm font-semibold">Company / startup name<input name="company_name" required minLength={2} maxLength={80} autoComplete="organization" defaultValue={profile.company_name || ""} placeholder="e.g. Micro X" className={`${inputClass} mt-1`} /></label><label className="block text-sm font-semibold">Business type<select name="company_type" defaultValue={profile.company_type || ""} className={`${inputClass} mt-1`}><option value="">Select business type</option>{BUSINESS_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}</select></label><label className="block text-sm font-semibold">Industry<select name="industry" defaultValue={profile.industry || ""} className={`${inputClass} mt-1`}><option value="">Select industry</option>{INDUSTRIES.map((t) => <option key={t} value={t}>{t}</option>)}</select></label></> : <><label className="block text-sm font-semibold">Institute / university<select name="institute" defaultValue={profile.institute?.startsWith(OTHER_PREFIX) ? "__other" : profile.institute || ""} className={`${inputClass} mt-1`}><option value="">Select your institute</option>{UNIVERSITIES.map((u) => <option key={u.name} value={u.name}>{u.name}</option>)}<option value="__other">Other (write its name)</option></select><input name="institute_other" maxLength={80} defaultValue={profile.institute?.startsWith(OTHER_PREFIX) ? profile.institute.slice(OTHER_PREFIX.length) : ""} placeholder="Only if you chose Other" className={`${inputClass} mt-2`} />{profile.institute_verified && <span className="mt-1 block text-xs font-semibold text-emerald-700">Institute verified by your email domain</span>}</label>
         <label className="block text-sm font-semibold">Degree / program<select name="degree" defaultValue={profile.degree?.startsWith(OTHER_PREFIX) ? "__other" : profile.degree || ""} className={`${inputClass} mt-1`}><option value="">Select your degree</option>{DEGREES.map((d) => <option key={d} value={d}>{d}</option>)}<option value="__other">Other (write it)</option></select><input name="degree_other" maxLength={60} defaultValue={profile.degree?.startsWith(OTHER_PREFIX) ? profile.degree.slice(OTHER_PREFIX.length) : ""} placeholder="Only if you chose Other" className={`${inputClass} mt-2`} /></label>
+<label className="block text-sm font-semibold">Roll number<input name="roll_number" maxLength={30} defaultValue={profile.roll_number || ""} placeholder="FA24-BSE-105" className={`${inputClass} mt-1`} /></label>
         <label className="block text-sm font-semibold">Current semester<select name="semester" defaultValue={profile.semester || ""} className={`${inputClass} mt-1`}><option value="">Select semester</option>{SEMESTERS.map((sem) => <option key={sem} value={sem}>{sem} semester</option>)}</select></label>
         </>}<label className="block text-sm font-semibold">City<input name="city" autoComplete="address-level2" maxLength={80} defaultValue={profile.city || ""} placeholder="Sahiwal" className={`${inputClass} mt-1`} /></label>
         <label className="block text-sm font-semibold">Skills (comma separated, max 15)<input name="skills" maxLength={640} defaultValue={(profile.skills || []).join(", ")} placeholder="React, Python, UI design" className={`${inputClass} mt-1`} /></label>

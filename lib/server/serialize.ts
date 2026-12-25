@@ -1,4 +1,5 @@
 import mongoose from "mongoose";
+import { isTrusted, studentVerification } from "@/lib/server/student-verification";
 
 // Shared serializers so every route returns the exact API contract shapes
 // (snake_case, string ids, ISO dates) regardless of Mongoose internals.
@@ -23,14 +24,15 @@ type AnyDoc = Record<string, any> | null | undefined;
 /** Author block for posts: {id,name,role,avatar_url,verified}. */
 export function serializeAuthor(user: AnyDoc) {
   if (!user || typeof user !== "object" || !user._id) {
-    return { id: "", name: "Talaash member", role: "Student", avatar_url: null, verified: false };
+    return { id: "", name: "Talaash member", role: "Student", avatar_url: null, verified: false, verification_badge: null };
   }
   return {
     id: String(user._id),
     name: user.name || "Talaash member",
     role: user.role || "Student",
     avatar_url: user.avatarUrl || null,
-    verified: Boolean(user.verified),
+    verified: isTrusted(user),
+    verification_badge: studentVerification(user).badge,
   };
 }
 
