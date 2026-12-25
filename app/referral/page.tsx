@@ -80,7 +80,7 @@ export default function ReferralPage() {
   if (!data) return <main className="mx-auto max-w-2xl px-4 py-16 text-center text-neutral-500">Loading your invite link…</main>;
 
   const whatsappText = encodeURIComponent(
-    `Assalamualaikum! Main Talaash par hoon — Pakistani students ke liye verified scholarships, internships aur pehli jobs, profile se hi apply. Mere invite link se join karo: ${data.link}`,
+    `Hi! I am on Talaash — verified scholarships, internships and first jobs for Pakistani students, and you can apply with your profile. Join with my invite link: ${data.link}`,
   );
 
   return (
