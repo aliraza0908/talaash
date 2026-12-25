@@ -3,6 +3,7 @@ import { connectDb } from "@/lib/server/db";
 import { User } from "@/lib/server/models";
 import { Referral, syncReferralRewards } from "@/lib/server/referral-models";
 import { ensureAdmin } from "@/lib/server/admin";
+import { hasPermission } from "@/lib/server/admin-management";
 import { getAuthUser, readJson, serverError, unauthorized } from "@/lib/server/http";
 import { isValidId } from "@/lib/server/serialize";
 import { notify } from "@/lib/server/notify";
@@ -13,9 +14,12 @@ async function requireAdmin() {
   const me = await getAuthUser();
   if (!me) return { error: unauthorized() };
   await connectDb();
-  const user = await User.findById(me.id).select("email role banned").lean() as any;
+  const user = await User.findById(me.id).select("email role banned adminLevel adminPermissions").lean() as any;
   if (!user || !(await ensureAdmin(user))) {
     return { error: NextResponse.json({ error: "Admin access only." }, { status: 403 }) };
+  }
+  if (!hasPermission(user, "referrals")) {
+    return { error: NextResponse.json({ error: "Your admin role does not include this permission." }, { status: 403 }) };
   }
   return { me };
 }
