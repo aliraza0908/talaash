@@ -6,7 +6,7 @@ import { getAuthUser, readJson, serverError, unauthorized } from "@/lib/server/h
 import { isValidId, serializeAuthor, toIso } from "@/lib/server/serialize";
 import { notify } from "@/lib/server/notify";
 import { deadlineLabel, eligibilityReasons } from "@/lib/opportunities";
-import { companyGateResponse } from "@/lib/server/student-verification";
+import { companyGateResponse, verificationGate } from "@/lib/server/student-verification";
 import { rateLimit } from "@/lib/server/rate-limit";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -132,6 +132,8 @@ export async function POST(request: Request) {
         await OpportunityReport.create({ opportunityId: opp._id, reporterId: me.id, reason });
         return NextResponse.json({ ok: true, message: "Report sent. Talaash will review this opportunity." });
       }
+      // Pending card students browse opportunities; applying unlocks on approval.
+      const gate = await verificationGate(me.id); if (gate) return gate;
       if (new Date(opp.deadline).getTime() <= Date.now())
         return NextResponse.json({ error: "This opportunity has expired. The deadline has passed." }, { status: 400 });
       if (String(opp.posterId) === me.id)

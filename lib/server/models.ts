@@ -8,6 +8,7 @@ const userSchema = new Schema({
   role: { type: String, enum: ["Student", "Client", "Professor", "Admin"], default: "Student", index: true },
   emailVerified: { type: Date, default: null },
   institute: { type: String, maxlength: LIMITS.institute },
+  instituteKey: { type: String, maxlength: LIMITS.institute },
   degree: { type: String, maxlength: LIMITS.degree },
   semester: { type: String, maxlength: LIMITS.semester },
   city: { type: String, maxlength: LIMITS.city },
@@ -74,7 +75,13 @@ const userSchema = new Schema({
   province: { type: String, maxlength: 60 },
 }, { timestamps: true });
 
-userSchema.index({ institute: 1, rollNumber: 1 });
+// One roll number, one account per institute. Partial: only card students
+// carry a roll number, so email-verified/company accounts never collide.
+userSchema.index({ instituteKey: 1, rollNumber: 1 }, { unique: true, partialFilterExpression: { instituteKey: { $type: "string" }, rollNumber: { $type: "string" } } });
+userSchema.pre("save", function () {
+  const self = this as unknown as { institute?: string; instituteKey?: string };
+  self.instituteKey = self.institute ? self.institute.trim().toLowerCase().replace(/\s+/g, " ") : undefined;
+});
 userSchema.index({ skills: 1 });
 userSchema.index({ city: 1 });
 userSchema.index({ "affiliations.companyId": 1 });

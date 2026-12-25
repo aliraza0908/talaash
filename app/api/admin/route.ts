@@ -5,7 +5,7 @@ import { notify } from "@/lib/server/notify";
 import { ensureAdmin } from "@/lib/server/admin";
 import { getAuthUser, readJson, serverError, unauthorized } from "@/lib/server/http";
 import { isValidId, serializePost, toIso } from "@/lib/server/serialize";
-import { duplicateRollFlag, studentVerification } from "@/lib/server/student-verification";
+import { CARD_REJECT_REASONS, duplicateRollFlag, studentVerification } from "@/lib/server/student-verification";
 import { sendEmail } from "@/lib/server/email";
 
 /** Returns the admin user id, or a NextResponse error (401/403). */
@@ -56,7 +56,7 @@ export async function GET() {
       // ONLY in this admin response, never on public profiles.
       User.find({ studentVerificationMethod: "card", studentVerificationStatus: { $in: ["pending", "rejected", "approved"] } })
         .select("name email institute degree semester rollNumber studentCardUrl studentCardUploadId studentVerificationStatus studentCardSubmittedAt studentCardReviewedAt studentCardRejectionReason avatarUrl")
-        .sort({ studentVerificationStatus: 1, studentCardSubmittedAt: -1 })
+        .sort({ studentCardSubmittedAt: 1 })
         .limit(100)
         .lean(),
     ]);
@@ -72,8 +72,10 @@ export async function GET() {
 
     const cardQueue = await Promise.all(
       [...cardRows]
+        // Oldest pending first so nobody waits behind newer applications.
         .sort((a: Record<string, any>, b: Record<string, any>) =>
-          (a.studentVerificationStatus === "pending" ? 0 : 1) - (b.studentVerificationStatus === "pending" ? 0 : 1))
+          ((a.studentVerificationStatus === "pending" ? 0 : 1) - (b.studentVerificationStatus === "pending" ? 0 : 1)) ||
+          (new Date(a.studentCardSubmittedAt || 0).getTime() - new Date(b.studentCardSubmittedAt || 0).getTime()))
         .map(async (row: Record<string, any>) => ({
           user_id: String(row._id),
           name: row.name,
@@ -111,6 +113,7 @@ export async function GET() {
         reporter_email: row.reporterId?.email || null, created_at: toIso(row.createdAt),
       })),
       student_cards: cardQueue,
+      student_cards_pending: cardQueue.filter((c: { status: string }) => c.status === "pending").length,
       stats: { users, posts, gigs, messages },
       users: userRows.map((user: Record<string, any>) => ({
         id: String(user._id),
@@ -152,6 +155,26 @@ export async function PATCH(request: Request) {
 
     const body = await readJson(request);
 
+    // Bulk approve selected pending cards (launch-day queue).
+    if (Array.isArray(body.student_card_bulk_approve_ids)) {
+      const ids = body.student_card_bulk_approve_ids.filter((id: unknown) => isValidId(id)).slice(0, 100);
+      if (!ids.length) return NextResponse.json({ error: "Select at least one pending card." }, { status: 400 });
+      let approved = 0;
+      for (const id of ids) {
+        const student = await User.findOne({ _id: id, studentVerificationMethod: "card", studentVerificationStatus: "pending" });
+        if (!student) continue;
+        student.studentVerificationStatus = "approved";
+        student.studentCardReviewedAt = new Date();
+        student.studentCardRejectionReason = undefined;
+        await student.save(); approved += 1;
+        await notify(String(student._id), "student_verification",
+          "Your student card is verified. Your Talaash account is fully active now.", "/profile", me.id);
+        await sendEmail(student.email, "Your Talaash student verification is approved",
+          `<div style="font-family:sans-serif"><p>Your student card is verified. Your Talaash account is fully active now.</p></div>`).catch(() => ({ sent: false }));
+      }
+      return NextResponse.json({ ok: true, approved });
+    }
+
     // Student-card decision: approve unlocks the account + badge;
     // reject keeps browse-only access with a reason the student sees.
     if (body.student_card_user_id) {
@@ -162,9 +185,11 @@ export async function PATCH(request: Request) {
       if (!["approved", "rejected"].includes(decision)) {
         return NextResponse.json({ error: "Choose approve or reject." }, { status: 400 });
       }
-      const reason = String(body.student_card_reason || "").trim().slice(0, 500);
-      if (decision === "rejected" && reason.length < 3) {
-        return NextResponse.json({ error: "Write a short reason so the student knows what to fix." }, { status: 400 });
+      const reasonCode = String(body.student_card_reason_code || "");
+      const note = String(body.student_card_reason || "").trim().slice(0, 400);
+      const reason = reasonCode === "other" ? note : (CARD_REJECT_REASONS[reasonCode] || "");
+      if (decision === "rejected" && !reason) {
+        return NextResponse.json({ error: "Select a rejection reason so the student knows what to fix." }, { status: 400 });
       }
       const student = await User.findById(body.student_card_user_id);
       if (!student || student.studentVerificationMethod !== "card") {

@@ -5,7 +5,7 @@ import { claimCard, findClaimableCard } from "@/lib/server/private-card";
 import { getAuthUser, readJson, serverError, unauthorized } from "@/lib/server/http";
 import { normalizeRollNumber, rollNumberError } from "@/lib/limits";
 import { instituteError } from "@/lib/profile-options";
-import { studentVerification } from "@/lib/server/student-verification";
+import { DUPLICATE_ROLL_ERROR, duplicateRollFlag, studentVerification } from "@/lib/server/student-verification";
 
 // Submit / replace / delete your own student card. The card image URL is
 // never returned here or on any public profile; only /api/admin sees it.
@@ -33,6 +33,9 @@ export async function POST(request: Request) {
     }
     if (studentVerification(user).emailDomainVerified) {
       return NextResponse.json({ error: "Your institute is already verified by your university email." }, { status: 400 });
+    }
+    if (await duplicateRollFlag(user._id, institute || user.institute, normalizeRollNumber(body.roll_number))) {
+      return NextResponse.json({ error: DUPLICATE_ROLL_ERROR }, { status: 409 });
     }
     const cardRow = await findClaimableCard(body.student_card_upload_id, body.student_card_token);
     if (!cardRow) return NextResponse.json({ error: "That student card photo could not be verified. Please upload it again." }, { status: 400 });

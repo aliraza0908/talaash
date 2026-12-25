@@ -5,7 +5,7 @@ import { getAuthUser, readJson, serverError, unauthorized } from "@/lib/server/h
 import { isValidId } from "@/lib/server/serialize";
 import { ensureAdmin, isAdminEmail } from "@/lib/server/admin";
 import { LIMITS, cleanAffiliations, cleanCgpa, cleanInternships, cleanProjects, cleanSkills, nameError, normalizeRollNumber, rollNumberError, textError } from "@/lib/limits";
-import { isTrusted, studentVerification } from "@/lib/server/student-verification";
+import { DUPLICATE_ROLL_ERROR, duplicateRollFlag, isTrusted, studentVerification } from "@/lib/server/student-verification";
 import { businessTypeError, degreeError, industryError, instituteError, instituteMatchesEmail, instituteMismatchError, semesterError } from "@/lib/profile-options";
 
 function publicProfile(user: Record<string, unknown>, includeEmail: boolean) {
@@ -251,6 +251,14 @@ export async function PATCH(request: Request) {
       }
       patch.affiliations = affiliationInputs.map((item) => ({ companyId: item.company_id, role: item.role }));
     }
+    if (typeof patch.institute === "string") {
+      patch.instituteKey = patch.institute.trim().toLowerCase().replace(/\s+/g, " ") || undefined;
+    }
+    const finalInstitute = typeof patch.institute === "string" && patch.institute ? patch.institute : meRow?.institute;
+    const finalRoll = typeof patch.rollNumber === "string" ? patch.rollNumber : meRow?.rollNumber;
+    if (finalRoll && await duplicateRollFlag(me.id, finalInstitute, finalRoll)) {
+      return NextResponse.json({ error: DUPLICATE_ROLL_ERROR }, { status: 409 });
+    }
     const user = await User.findByIdAndUpdate(me.id, patch, { new: true, runValidators: true })
       .populate("affiliations.companyId", "name companyName avatarUrl role")
       .lean();
@@ -259,6 +267,9 @@ export async function PATCH(request: Request) {
       profile: publicProfile(user as Record<string, unknown>, true),
     });
   } catch (error) {
+    if ((error as { code?: number })?.code === 11000) {
+      return NextResponse.json({ error: DUPLICATE_ROLL_ERROR }, { status: 409 });
+    }
     return serverError(error, "PATCH /api/profile");
   }
 }

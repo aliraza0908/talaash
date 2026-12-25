@@ -85,6 +85,7 @@ type AdminData = {
   posts: AdminPost[];
   escrows: AdminEscrow[];
   student_cards: AdminStudentCard[];
+  student_cards_pending?: number;
   companies: AdminCompany[];
   reports: AdminReport[];
 };
@@ -100,6 +101,9 @@ export default function AdminDashboard() {
   const [busyUserId, setBusyUserId] = useState<string | null>(null);
   const [busyEscrowId, setBusyEscrowId] = useState<string | null>(null);
   const [busyCardId, setBusyCardId] = useState<string | null>(null);
+  const [selectedCards, setSelectedCards] = useState<Set<string>>(new Set());
+  const [rejectReasons, setRejectReasons] = useState<Record<string, string>>({});
+  const [rejectNotes, setRejectNotes] = useState<Record<string, string>>({});
 
   const load = useCallback(async () => {
     setState("loading");
@@ -268,12 +272,26 @@ async function deletePost(post: AdminPost) {
     }
   }
 
+  async function bulkApproveCards() {
+    const ids = [...selectedCards];
+    if (!ids.length) return;
+    setError("");
+    try {
+      const response = await fetchWithTimeout("/api/admin", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ student_card_bulk_approve_ids: ids }) });
+      const payload = (await response.json().catch(() => null)) as { error?: string; approved?: number } | null;
+      if (!response.ok) { setError(payload?.error || "Bulk approve failed."); return; }
+      setData((current) => current ? { ...current, student_cards_pending: Math.max(0, (current.student_cards_pending || 0) - (payload?.approved || 0)), student_cards: current.student_cards.map((item) => ids.includes(item.user_id) ? { ...item, status: "approved", rejection_reason: null } : item) } : current);
+      setSelectedCards(new Set());
+    } catch { setError("Bulk approve could not be saved. Check your connection and try again."); }
+  }
+
   async function decideCard(card: AdminStudentCard, decision: "approved" | "rejected") {
-    const reason = decision === "rejected" ? window.prompt("Reason shown to the student:") || "" : "";
-    if (decision === "rejected" && reason.trim().length < 3) { setError("Write a short reason so the student knows what to fix."); return; }
+    const reasonCode = rejectReasons[card.user_id] || "";
+    const reason = rejectNotes[card.user_id] || "";
+    if (decision === "rejected" && (!reasonCode || (reasonCode === "other" && reason.trim().length < 3))) { setError("Select a rejection reason so the student knows what to fix."); return; }
     setBusyCardId(card.user_id); setError("");
     try {
-      const response = await fetchWithTimeout("/api/admin", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ student_card_user_id: card.user_id, student_card_decision: decision, student_card_reason: reason }) });
+      const response = await fetchWithTimeout("/api/admin", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ student_card_user_id: card.user_id, student_card_decision: decision, student_card_reason_code: reasonCode, student_card_reason: reason }) });
       const payload = (await response.json().catch(() => null)) as { error?: string } | null;
       if (!response.ok) { setError(payload?.error || `That decision failed (HTTP ${response.status}).`); return; }
       setData((current) => current ? { ...current, student_cards: current.student_cards.map((item) => item.user_id === card.user_id ? { ...item, status: decision, rejection_reason: decision === "rejected" ? reason : null } : item) } : current);
@@ -518,18 +536,27 @@ async function deletePost(post: AdminPost) {
 
             {tab === "cards" && (
               <section className="mt-5 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-                <div className="border-b border-slate-100 p-4"><h2 className="font-display text-lg font-bold">Student card verification</h2><p className="text-sm text-slate-500">Check the card photo against the name, institute and roll number, then approve or reject.</p></div>
+                <div className="border-b border-slate-100 p-4"><h2 className="font-display text-lg font-bold">Student card verification{data.student_cards_pending ? ` — ${data.student_cards_pending} pending` : ""}</h2><p className="text-sm text-slate-500">Oldest first. Check the card photo against the name, institute and roll number, then approve or reject.</p>{selectedCards.size > 0 && <button onClick={() => void bulkApproveCards()} className="mt-3 rounded-lg bg-emerald-700 px-4 py-2 text-sm font-bold text-white">Approve selected ({selectedCards.size})</button>}</div>
                 {data.student_cards.length === 0 ? <p className="p-6 text-sm text-slate-500">No student-card applications yet.</p> : <div className="divide-y divide-slate-100">{data.student_cards.map((card) => (
                   <div key={card.user_id} className="flex flex-wrap gap-4 p-4">
                     {card.card_url ? <a href={card.card_url} target="_blank" rel="noreferrer" className="shrink-0"><img src={card.card_url} alt="Student card" className="h-36 w-56 rounded-xl border border-slate-200 object-contain bg-slate-50" /></a> : <div className="flex h-36 w-56 items-center justify-center rounded-xl bg-slate-100 text-sm text-slate-500">No card photo</div>}
                     <div className="min-w-0 flex-1">
-                      <strong>{card.name}</strong>
+                      <label className="flex items-center gap-2"><input type="checkbox" disabled={card.status !== "pending"} checked={selectedCards.has(card.user_id)} onChange={(e) => setSelectedCards((s) => { const n = new Set(s); if (e.target.checked) n.add(card.user_id); else n.delete(card.user_id); return n; })} /><strong>{card.name}</strong></label>
                       <p className="text-sm text-slate-500">{card.email || "No email"} · {card.institute || "No institute"}{card.degree ? ` · ${card.degree}` : ""}{card.semester ? ` · ${card.semester} semester` : ""}</p>
                       <p className="text-sm text-slate-500">Roll number: <strong className="text-slate-800">{card.roll_number || "—"}</strong>{card.submitted_at ? ` · submitted ${formatDate(card.submitted_at)}` : ""}</p>
                       <p className="mt-1 text-sm font-semibold">Status: {card.status}{card.rejection_reason ? ` — ${card.rejection_reason}` : ""}</p>
                       {card.duplicate_roll && <p className="mt-1 rounded-lg bg-amber-50 px-3 py-2 text-sm font-semibold text-amber-800">Warning: another account uses this roll number at this institute.</p>}
                       <div className="mt-3 flex flex-wrap gap-2">
                         <button disabled={busyCardId === card.user_id || card.status === "approved"} onClick={() => void decideCard(card, "approved")} className="rounded-lg bg-emerald-700 px-3 py-2 text-sm font-bold text-white disabled:opacity-50">Approve</button>
+                        <select aria-label="Rejection reason" value={rejectReasons[card.user_id] || ""} onChange={(e) => setRejectReasons((r) => ({ ...r, [card.user_id]: e.target.value }))} className="rounded-lg border border-slate-300 px-2 py-2 text-sm">
+                          <option value="">Select reject reason</option>
+                          <option value="blurry_photo">Blurry photo</option>
+                          <option value="old_card">Old / expired card</option>
+                          <option value="name_mismatch">Name does not match</option>
+                          <option value="roll_mismatch">Roll number does not match</option>
+                          <option value="other">Other</option>
+                        </select>
+                        {rejectReasons[card.user_id] === "other" && <input aria-label="Rejection note" placeholder="Write the reason" value={rejectNotes[card.user_id] || ""} onChange={(e) => setRejectNotes((r) => ({ ...r, [card.user_id]: e.target.value }))} className="rounded-lg border border-slate-300 px-2 py-2 text-sm" />}
                         <button disabled={busyCardId === card.user_id || card.status === "rejected"} onClick={() => void decideCard(card, "rejected")} className="rounded-lg border border-rose-200 px-3 py-2 text-sm font-bold text-rose-700 disabled:opacity-50">Reject</button>
                       </div>
                     </div>

@@ -6,6 +6,7 @@ import { issueOtp } from "@/lib/server/otp";
 import { readJson, serverError } from "@/lib/server/http";
 import { LIMITS, cleanCgpa, cleanInternships, cleanProjects, cleanSkills, emailError, nameError, normalizeRollNumber, optionalText, passwordError, rollNumberError } from "@/lib/limits";
 import { claimCard, findClaimableCard } from "@/lib/server/private-card";
+import { DUPLICATE_ROLL_ERROR, duplicateRollFlag } from "@/lib/server/student-verification";
 import { clientIp, rateLimit } from "@/lib/server/rate-limit";
 import { businessTypeError, degreeError, industryError, instituteError, instituteMismatchError, semesterError } from "@/lib/profile-options";
 
@@ -126,6 +127,10 @@ export async function POST(request: Request) {
       if (!cardRow) return NextResponse.json({ error: "That student card photo could not be verified. Please upload it again." }, { status: 400 });
     }
     const existing = await User.findOne({ email });
+    if (role === "Student" && verificationMethod === "card" &&
+        await duplicateRollFlag(existing?._id || null, cleaned["Institute"], normalizeRollNumber(body.roll_number))) {
+      return NextResponse.json({ error: DUPLICATE_ROLL_ERROR }, { status: 409 });
+    }
     if (existing?.emailVerified) return NextResponse.json({ error: "An account with this email already exists. Please log in." }, { status: 409 });
     let savedUser: any = existing;
     if (!existing) {
@@ -150,6 +155,9 @@ export async function POST(request: Request) {
       student_verification: verificationMethod === "card" ? "pending" : verificationMethod === "email" ? "email" : null,
     });
   } catch (error) {
+    if ((error as { code?: number })?.code === 11000) {
+      return NextResponse.json({ error: DUPLICATE_ROLL_ERROR }, { status: 409 });
+    }
     return serverError(error, "POST /api/auth/register");
   }
 }

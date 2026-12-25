@@ -97,14 +97,27 @@ export function studentCardUrlError(raw: unknown): string | null {
   return null;
 }
 
+export function instituteKeyOf(institute: unknown): string {
+  return String(institute || "").trim().toLowerCase().replace(/\s+/g, " ");
+}
+
 /** Another account already using this roll number at this institute? */
 export async function duplicateRollFlag(userId: unknown, institute: unknown, rollNumber: unknown): Promise<boolean> {
   const roll = String(rollNumber || "").trim().toUpperCase();
-  if (!roll || !institute) return false;
-  const other = await User.findOne({
-    _id: { $ne: userId },
-    institute: String(institute),
-    rollNumber: roll,
-  }).select("_id").lean();
-  return Boolean(other);
+  const key = instituteKeyOf(institute);
+  if (!roll || !key) return false;
+  const rows = await User.find({ _id: { $ne: userId }, rollNumber: roll })
+    .select("institute instituteKey").lean();
+  return rows.some((r: Record<string, any>) => (r.instituteKey || instituteKeyOf(r.institute)) === key);
 }
+
+export const DUPLICATE_ROLL_ERROR =
+  "This roll number is already registered at this institute. If this is your card, log in to your first account instead of making a new one.";
+
+/** Fixed reject reasons so the student knows exactly what to fix. */
+export const CARD_REJECT_REASONS: Record<string, string> = {
+  blurry_photo: "The card photo is blurry. Upload a clear, straight photo of the front of your card.",
+  old_card: "This card looks old or expired. Upload your current student card.",
+  name_mismatch: "The name on the card does not match your profile name. Fix your profile name or upload your own card.",
+  roll_mismatch: "The roll number on the card does not match the roll number you entered. Check it and submit again.",
+};
