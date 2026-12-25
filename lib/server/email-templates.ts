@@ -241,7 +241,7 @@ export function applicationSentEmail(name: string | null, title: string): EmailC
 }
 
 export function applicationStatusEmail(name: string | null, title: string, status: string): EmailContent {
-  const nice = status === "shortlisted" ? "shortlisted" : status === "accepted" ? "accepted" : status;
+  const nice = status === "viewed" ? "viewed by the company" : status;
   const bodyHtml = p(greeting(name)) +
     p(`Your application for <strong>${escapeHtml(title)}</strong> is now <strong>${escapeHtml(nice)}</strong>.`) +
     p(status === "rejected"
@@ -369,5 +369,28 @@ export function weeklyOpportunitiesEmail(
       footnote: "You turned on weekly matching opportunities in your Talaash profile. Turn it off there anytime.",
     }),
     text: textVersion([`Hi ${firstName(name) || "there"},`, "New opportunities matching your skills:", ...opps.map((o) => `- ${o.title} (${o.type})`)], "Apply with your profile", "/opportunities"),
+  };
+}
+
+// ------------------------------------------------------- Deadline reminder
+export function deadlineReminderEmail(
+  name: string | null, title: string, type: string, deadline: Date | string,
+  windowDays: number, whatsappLink?: string | null,
+): EmailContent {
+  const when = new Date(deadline).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" });
+  const closes = windowDays === 1 ? "closes tomorrow — this is the last day to apply" : "closes in 2 days";
+  const bodyHtml = p(greeting(name)) +
+    p(`The <strong>${escapeHtml(type)}</strong> <strong>${escapeHtml(title)}</strong> ${closes} (deadline: ${escapeHtml(when)}).`) +
+    p("You saved it or it matches your field and semester. Apply in one click with your Talaash profile — internships and scholarships on Talaash are always free.") +
+    (whatsappLink ? p(`You asked for a WhatsApp reminder link: <a href="${escapeHtml(whatsappLink)}" style="color:${GREEN_DARK};font-weight:700">send this reminder to yourself on WhatsApp</a>.`) : "");
+  return {
+    subject: windowDays === 1 ? `Last day: "${title}" closes tomorrow` : `Closing in 2 days: "${title}"`,
+    html: layout({
+      preheader: `${title} ${closes}.`,
+      heading: windowDays === 1 ? "Last day to apply" : "Deadline in 2 days",
+      bodyHtml, ctaLabel: "Apply now", ctaPath: "/opportunities",
+      footnote: "You get deadline reminders for opportunities you saved or that match your profile. Turn them off in Opportunities → Preferences &amp; alerts.",
+    }),
+    text: textVersion([`Hi ${firstName(name) || "there"},`, `"${title}" ${closes} (deadline: ${when}).`], "Apply now", "/opportunities"),
   };
 }
