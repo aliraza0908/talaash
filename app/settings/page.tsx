@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import { signOut } from "next-auth/react";
 import AppShell from "@/components/AppShell";
+import OtpInput from "@/components/OtpInput";
 import { fetchWithTimeout } from "@/lib/client";
 import {
   accountDeletionRemoves, accountDeletionRetains, DELETE_CONFIRMATION,
@@ -123,9 +124,7 @@ export default function SettingsPage() {
               <div>
                 <label htmlFor="delete-code" className="text-sm font-bold">2. Enter the 6-digit code from your email</label>
                 <div className="mt-2 flex flex-wrap gap-3">
-                  <input id="delete-code" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={code}
-                    onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))}
-                    className="w-40 rounded-xl border border-[#deddd8] px-4 py-3 text-sm tracking-[0.3em]" placeholder="000000" />
+<div className="w-full max-w-sm"><OtpInput id="delete-code" value={code} onChange={setCode} autoFocus={false} /></div>
                   <button type="button" disabled={busy} onClick={() => void requestCode()}
                     className="rounded-xl border border-[#3d2f45] px-4 py-3 text-sm font-bold text-[#3d2f45] disabled:opacity-50">
                     {codeSent ? "Send a new code" : "Email me the code"}
