@@ -5,7 +5,8 @@ import { getAuthUser, readJson, serverError, unauthorized } from "@/lib/server/h
 import { isValidId, toIso } from "@/lib/server/serialize";
 import { verificationGate } from "@/lib/server/student-verification";
 import { notify } from "@/lib/server/notify";
-import { sendEmail } from "@/lib/server/email";
+import { sendTemplated } from "@/lib/server/email";
+import { applicationReceivedEmail, applicationSentEmail } from "@/lib/server/email-templates";
 
 // Profile = CV apply. A student applies to a gig/project/request in one
 // click; their profile is snapshotted onto the application so the owner
@@ -63,9 +64,6 @@ function serializeApplication(row: AnyDoc) {
   };
 }
 
-function escapeHtml(value: string) {
-  return value.replace(/[&<>"]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[ch] as string));
-}
 
 export async function POST(request: Request) {
   try {
@@ -131,12 +129,13 @@ export async function POST(request: Request) {
     await notify(me.id, "application_sent", `Your application for "${title}" was sent with your profile.`, "/profile#applications", ownerId);
     const owner = await User.findById(ownerId).select("email name companyName emailVerified banned").lean() as AnyDoc | null;
     if (owner?.email && owner.emailVerified && !owner.banned) {
-      const site = (process.env.NEXT_PUBLIC_SITE_URL || "https://talaash.microx.tech").replace(/\/$/, "");
-      await sendEmail(
-        owner.email,
-        `${applicantName} applied to "${title}" on Talaash`,
-        `<div style="font-family:sans-serif"><h2>New application</h2><p><strong>${escapeHtml(applicantName)}</strong> applied to <strong>${escapeHtml(title)}</strong> with their Talaash profile.</p><p><a href="${site}/profile#applications">See applicants on Talaash</a></p></div>`,
+      await sendTemplated(owner.email,
+        applicationReceivedEmail(owner.companyName || owner.name, applicantName, title),
       ).catch(() => undefined);
+    }
+    const meEmail = (meUser as AnyDoc).email;
+    if (meEmail && (meUser as AnyDoc).emailVerified && !(meUser as AnyDoc).banned) {
+      await sendTemplated(meEmail, applicationSentEmail(applicantName, title)).catch(() => undefined);
     }
     return NextResponse.json(
       { applied: true, application: serializeApplication(created.toObject()) },

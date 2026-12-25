@@ -40,13 +40,17 @@ function normalizeNotice(raw: unknown): Notice {
 
 export const NOTIF_FILTERS = [
   { key: "all", label: "All" },
+  { key: "unread", label: "Unread" },
   { key: "opportunities", label: "Opportunities" },
+  { key: "messages", label: "Messages" },
   { key: "myposts", label: "My posts" },
   { key: "mentions", label: "Mentions" },
 ] as const;
 export function notifMatches(notice: Notice, filter: string): boolean {
   if (filter === "all") return true;
-  if (filter === "opportunities") return ["opportunity", "opportunity_match", "application"].includes(notice.type);
+  if (filter === "unread") return !notice.read;
+  if (filter === "messages") return notice.type === "message";
+  if (filter === "opportunities") return ["opportunity", "opportunity_match", "matched_opportunity", "application", "application_sent", "escrow"].includes(notice.type);
   if (filter === "myposts") return ["like", "comment", "repost", "client_post", "client_digest", "follow"].includes(notice.type);
   if (filter === "mentions") return notice.type === "mention";
   return true;
@@ -56,7 +60,7 @@ export function NotifIcon({ type }: { type: string }) {
   if (type === "message") return <MessageCircle className={cls} />;
   if (type === "mention") return <AtSign className={cls} />;
   if (type === "repost") return <Repeat2 className={cls} />;
-  if (["opportunity", "opportunity_match", "application"].includes(type)) return <BriefcaseBusiness className={cls} />;
+  if (["opportunity", "opportunity_match", "matched_opportunity", "application", "application_sent", "escrow"].includes(type)) return <BriefcaseBusiness className={cls} />;
   if (type.startsWith("recommendation")) return <Sparkles className={cls} />;
   if (type === "like" || type === "comment") return <Heart className={cls} />;
   return <UserPlus className={cls} />;

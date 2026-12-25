@@ -8,6 +8,8 @@ import { notify, notifyMatchingStudents } from "@/lib/server/notify";
 import { deadlineLabel, eligibilityReasons } from "@/lib/opportunities";
 import { companyGateResponse, verificationGate } from "@/lib/server/student-verification";
 import { rateLimit } from "@/lib/server/rate-limit";
+import { sendTemplated } from "@/lib/server/email";
+import { applicationReceivedEmail, applicationSentEmail, applicationStatusEmail } from "@/lib/server/email-templates";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -175,6 +177,13 @@ export async function POST(request: Request) {
         throw e;
       }
       await notify(String(opp.posterId), "application", `${user.name} applied to "${opp.title}". Their Talaash profile is their CV.`, "/opportunities", me.id);
+      const poster = await User.findById(opp.posterId).select("name companyName email emailVerified banned").lean() as any;
+      if (poster?.email && poster.emailVerified && !poster.banned) {
+        await sendTemplated(poster.email, applicationReceivedEmail(poster.companyName || poster.name, user.name || "A student", opp.title)).catch(() => undefined);
+      }
+      if (user.email && user.emailVerified && !user.banned) {
+        await sendTemplated(user.email, applicationSentEmail(user.name, opp.title)).catch(() => undefined);
+      }
       return NextResponse.json({ ok: true, message: "Applied. Your Talaash profile was sent as your CV." });
     }
 
@@ -260,6 +269,10 @@ export async function PATCH(request: Request) {
         return NextResponse.json({ error: "Choose shortlisted, rejected or accepted." }, { status: 400 });
       app.status = next; await app.save();
       await notify(String(app.applicantId), "application", `Your application for "${(app.opportunityId as any).title}" is now ${next}.`, "/opportunities", me.id);
+      const applicant = await User.findById(app.applicantId).select("name email emailVerified banned").lean() as any;
+      if (applicant?.email && applicant.emailVerified && !applicant.banned) {
+        await sendTemplated(applicant.email, applicationStatusEmail(applicant.name, (app.opportunityId as any).title, next)).catch(() => undefined);
+      }
       return NextResponse.json({ ok: true, status: next });
     }
     if (!admin) return NextResponse.json({ error: "Admin access only." }, { status: 403 });

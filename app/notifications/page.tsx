@@ -40,6 +40,16 @@ export default function NotificationsPage() {
   }
   const visible = notices.filter((n) => notifMatches(n, filter));
   const unread = notices.filter((n) => !n.read).length;
+  const groupOf = (iso: string) => {
+    const d = new Date(iso); if (Number.isNaN(d.getTime())) return "Earlier";
+    const today = new Date(); today.setHours(0, 0, 0, 0);
+    const day = new Date(d); day.setHours(0, 0, 0, 0);
+    const diff = Math.round((today.getTime() - day.getTime()) / 86400000);
+    return diff <= 0 ? "Today" : diff === 1 ? "Yesterday" : diff < 7 ? "This week" : "Earlier";
+  };
+  const groups = ["Today", "Yesterday", "This week", "Earlier"]
+    .map((label) => ({ label, items: visible.filter((n) => groupOf(n.created_at) === label) }))
+    .filter((g) => g.items.length > 0);
 
   return (
     <AppShell active="Notifications">
@@ -50,14 +60,20 @@ export default function NotificationsPage() {
             {unread > 0 && <button type="button" onClick={() => void markAll()} className="text-sm font-bold text-[#4c6b3c] hover:underline">Mark all read</button>}
           </div>
           <div className="flex gap-1.5 overflow-x-auto px-5 py-3">
-            {NOTIF_FILTERS.map((f) => (
-              <button key={f.key} type="button" onClick={() => setFilter(f.key)} className={`shrink-0 rounded-full px-3.5 py-1.5 text-sm font-bold ${filter === f.key ? "bg-[#3d2f45] text-white" : "bg-[#fbf9f4] text-[#55525b] ring-1 ring-[#e3ddd0]"}`}>{f.label}</button>
-            ))}
+            {NOTIF_FILTERS.map((f) => {
+              const count = notices.filter((n) => !n.read && notifMatches(n, f.key)).length;
+              return (
+              <button key={f.key} type="button" onClick={() => setFilter(f.key)} className={`shrink-0 rounded-full px-3.5 py-1.5 text-sm font-bold ${filter === f.key ? "bg-[#3d2f45] text-white" : "bg-[#fbf9f4] text-[#55525b] ring-1 ring-[#e3ddd0]"}`}>{f.label}{count > 0 ? ` (${count})` : ""}</button>
+              );
+            })}
           </div>
           {error && <p className="mx-5 mb-3 rounded-lg bg-red-50 p-3 text-sm font-semibold text-red-700">{error}</p>}
           {loading ? <p className="flex items-center gap-2 p-6 text-sm text-[#77747b]"><LoaderCircle className="h-4 w-4 animate-spin" />Loading…</p>
           : visible.length === 0 ? <p className="p-8 text-center text-sm text-[#77747b]">{filter === "all" ? "You are all caught up." : "Nothing in this filter yet."}</p>
-          : visible.map((notice) => (
+          : groups.map((group) => (
+            <div key={group.label}>
+              <p className="border-t border-[#f0ece2] bg-[#fbf9f4] px-5 py-2 text-xs font-bold uppercase tracking-wide text-[#9b989e]">{group.label}</p>
+              {group.items.map((notice) => (
             <div key={notice.id} className={`relative flex gap-3 border-t border-[#f0ece2] p-4 pr-12 text-sm ${notice.read ? "text-[#55525b]" : "bg-[#eef4e8] font-semibold text-[#29282d]"}`}>
               <a href={notice.link || "#"} onClick={(e) => { if (!notice.link) e.preventDefault(); if (!notice.read) void markRead(notice.id); }} className="flex min-w-0 flex-1 gap-3">
                 {notice.actor ? (
@@ -83,6 +99,8 @@ export default function NotificationsPage() {
                   </div>
                 )}
               </div>
+            </div>
+              ))}
             </div>
           ))}
         </section>

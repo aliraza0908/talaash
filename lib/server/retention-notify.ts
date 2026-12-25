@@ -1,6 +1,7 @@
 import { Notification, User } from "./models";
 import { RetentionSettings } from "./retention-models";
-import { sendEmail } from "./email";
+import { sendTemplated } from "./email";
+import { digestEmail, opportunityMatchEmail } from "./email-templates";
 import { matchedSkills } from "./match";
 import { eligibilityReasons, type Eligibility } from "@/lib/opportunities";
 
@@ -9,12 +10,6 @@ import { eligibilityReasons, type Eligibility } from "@/lib/opportunities";
 // member's instant-matched preference. Members who chose a daily/weekly
 // email digest still get the in-app note now; only the email waits for
 // their digest. Never throws: publishing must not fail on notifications.
-
-function escapeHtml(value: string) {
-  return value.replace(/[&<>"']/g, (ch) =>
-    ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch] as string),
-  );
-}
 
 const MAX_RECIPIENTS = 200;
 
@@ -86,17 +81,13 @@ export async function notifyMatchedMembers(opts: {
     ).catch((error) => console.error("[retention] matched insert failed", error));
 
     // Instant email only for members who did not choose a digest/off.
-    const site = (process.env.NEXT_PUBLIC_SITE_URL || "https://talaash.microx.tech").replace(/\/$/, "");
     const emailTargets = recipients.filter((u) => {
       const digest = settingsByUser.get(String(u._id))?.emailDigest || "daily";
       return digest === "instant" && u.email;
     });
     const results = await Promise.allSettled(
-      emailTargets.map((u) => sendEmail(
-        u.email,
-        `New ${opts.kindLabel} matching you on Talaash`,
-        `<div style="font-family:sans-serif"><h2>${escapeHtml(opts.title)}</h2><p>A new ${escapeHtml(opts.kindLabel)} on Talaash matches your profile.</p><p><a href="${site}${opts.link}">Open it on Talaash</a></p><p style="color:#666;font-size:12px">You can change matched-opportunity alerts and email digest in your feed settings on Talaash.</p></div>`,
-      )),
+      emailTargets.map((u) => sendTemplated(u.email,
+        opportunityMatchEmail(u.name || null, opts.kindLabel, opts.title, opts.link))),
     );
     const emailed = results.filter(
       (r) => r.status === "fulfilled" && (r.value as { sent?: boolean })?.sent,
@@ -119,7 +110,6 @@ export async function sendDueDigests(now = new Date()) {
   const due = await RetentionSettings.find({ emailDigest: "daily" }).limit(500).lean();
   let sent = 0;
   let skippedEmpty = 0;
-  const site = (process.env.NEXT_PUBLIC_SITE_URL || "https://talaash.microx.tech").replace(/\/$/, "");
   for (const row of due as Record<string, any>[]) {
     const since = row.lastDigestAt
       ? new Date(row.lastDigestAt)
@@ -130,14 +120,8 @@ export async function sendDueDigests(now = new Date()) {
     if (!notes.length) { skippedEmpty += 1; continue; }
     const user: any = await User.findById(row.userId).select("name email emailVerified banned").lean();
     if (!user?.email || !user.emailVerified || user.banned) continue;
-    const items = (notes as Record<string, any>[])
-      .map((n) => `<li>${escapeHtml(String(n.text || "Update on Talaash"))}</li>`)
-      .join("");
-    const result = await sendEmail(
-      user.email,
-      `Your Talaash ${row.emailDigest} digest: ${notes.length} update${notes.length === 1 ? "" : "s"}`,
-      `<div style="font-family:sans-serif"><h2>Your Talaash digest</h2><ul>${items}</ul><p><a href="${site}/feed">Open Talaash</a></p><p style="color:#666;font-size:12px">Change digest frequency in your feed settings on Talaash.</p></div>`,
-    );
+    const items = (notes as Record<string, any>[]).map((n) => String(n.text || "Update on Talaash"));
+    const result = await sendTemplated(user.email, digestEmail(user.name || null, items));
     if (result.sent) {
       sent += 1;
       await RetentionSettings.updateOne({ _id: row._id }, { lastDigestAt: now });

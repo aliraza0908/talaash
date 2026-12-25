@@ -1,11 +1,13 @@
 import { NextResponse } from "next/server";
 import { connectDb } from "@/lib/server/db";
-import { Conversation, Message, User } from "@/lib/server/models";
+import { Conversation, Message, Notification, User } from "@/lib/server/models";
 import { getAuthUser, readJson, serverError, unauthorized } from "@/lib/server/http";
 import { isValidId, serializeCommentAuthor, serializeMessage, toIso } from "@/lib/server/serialize";
 import { notify } from "@/lib/server/notify";
 import { LIMITS, textError } from "@/lib/limits";
 import { verificationGate } from "@/lib/server/student-verification";
+import { sendTemplated } from "@/lib/server/email";
+import { messageEmail } from "@/lib/server/email-templates";
 
 export async function GET() {
   try {
@@ -177,6 +179,12 @@ export async function POST(request: Request) {
 
     if (receiverId && !(conversation.mutedBy || []).map(String).includes(receiverId)) {
       const actor = await User.findById(me.id).select("name").lean();
+      // Email at most once an hour per sender, so a fast chat does not
+      // flood the inbox (or burn the Resend free-tier daily limit).
+      const recentNote = await Notification.findOne({
+        userId: receiverId, actorId: me.id, type: "message",
+        createdAt: { $gte: new Date(Date.now() - 60 * 60 * 1000) },
+      }).select("_id").lean();
       await notify(
         receiverId,
         "message",
@@ -184,6 +192,12 @@ export async function POST(request: Request) {
         "/messages",
         me.id,
       );
+      if (!recentNote) {
+        const receiver = await User.findById(receiverId).select("name email emailVerified banned").lean() as any;
+        if (receiver?.email && receiver.emailVerified && !receiver.banned) {
+          await sendTemplated(receiver.email, messageEmail(receiver.name, actor?.name || "Someone")).catch(() => undefined);
+        }
+      }
     }
 
     return NextResponse.json(

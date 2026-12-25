@@ -6,6 +6,8 @@ import { isValidId, toIso } from "@/lib/server/serialize";
 import { notify } from "@/lib/server/notify";
 import { LIMITS } from "@/lib/limits";
 import { verificationGate } from "@/lib/server/student-verification";
+import { sendTemplated } from "@/lib/server/email";
+import { escrowEmail } from "@/lib/server/email-templates";
 
 // Manual JazzCash/Easypaisa escrow, same pattern as the Talaash app:
 // buyer pays the Talaash escrow number, submits the TID here, an admin
@@ -140,6 +142,18 @@ export async function POST(request: Request) {
       `/explore/${postId}`,
       me.id,
     );
+    const escrowParties = await User.find({ _id: { $in: [me.id, sellerId] } })
+      .select("name email emailVerified banned").lean();
+    for (const party of escrowParties as Record<string, any>[]) {
+      if (!party.email || !party.emailVerified || party.banned) continue;
+      const isBuyer = String(party._id) === me.id;
+      await sendTemplated(party.email, escrowEmail(party.name,
+        isBuyer ? "Escrow payment submitted" : "Escrow payment received for verification",
+        isBuyer
+          ? `Your ${method === "jazzcash" ? "JazzCash" : "Easypaisa"} payment of PKR ${Math.round(amount).toLocaleString("en-US")} for "${post.title || "the gig"}" was submitted. Talaash will verify the Transaction ID and email you when it is held safely.`
+          : `A buyer submitted a ${method === "jazzcash" ? "JazzCash" : "Easypaisa"} payment of PKR ${Math.round(amount).toLocaleString("en-US")} for "${post.title || "your gig"}". It is pending admin verification — start work only after the funded email.`,
+        `/explore/${postId}`)).catch(() => undefined);
+    }
     const row = await EscrowOrder.findById(created._id)
       .populate("postId", "title")
       .populate("buyerId", "name")

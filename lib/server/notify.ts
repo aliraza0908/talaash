@@ -1,6 +1,7 @@
 import mongoose from "mongoose";
 import { Follow, Notification, User } from "./models";
-import { sendEmail } from "./email";
+import { sendTemplated } from "./email";
+import { followerPostEmail, opportunityMatchEmail } from "./email-templates";
 import { RetentionSettings } from "./retention-models";
 
 /**
@@ -27,12 +28,6 @@ export async function notify(
   } catch (error) {
     console.error("[notify] failed to create notification", error);
   }
-}
-
-function escapeHtml(value: string) {
-  return value.replace(/[&<>"']/g, (ch) =>
-    ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch] as string),
-  );
 }
 
 /**
@@ -106,15 +101,10 @@ export async function notifyFollowersOfClientPost(opts: {
     })
       .select("email name")
       .lean();
-    const site = (process.env.NEXT_PUBLIC_SITE_URL || "https://talaash.microx.tech").replace(/\/$/, "");
     const results = await Promise.allSettled(
-      followers.map((follower: { email?: string }) =>
+      followers.map((follower: { email?: string; name?: string }) =>
         follower.email
-          ? sendEmail(
-              follower.email,
-              `${opts.clientLabel} published ${kind} on Talaash`,
-              `<div style="font-family:sans-serif"><h2>${escapeHtml(opts.clientLabel)} published ${kind}</h2>${opts.title ? `<p><strong>${escapeHtml(opts.title)}</strong></p>` : ""}<p>You follow this client on Talaash, so here is the update first.</p><p><a href="${site}${opts.link}">Open it on Talaash</a></p></div>`,
-            )
+          ? sendTemplated(follower.email, followerPostEmail(follower.name || null, opts.clientLabel, kind, opts.title, opts.link))
           : Promise.resolve({ sent: false }),
       ),
     );
@@ -153,10 +143,8 @@ export async function notifyMatchingStudents(opp: { title: string; description: 
       text: `New ${opp.type} matching your skills: ${opp.title}`,
       link: "/opportunities",
     })), { ordered: false }).catch(() => {});
-    const site = (process.env.NEXT_PUBLIC_SITE_URL || "https://talaash.microx.tech").replace(/\/$/, "");
     const results = await Promise.allSettled(matched.filter((s: any) => s.email && s.emailVerified && (prefs.get(String(s._id))?.emailDigest || "daily") === "instant").slice(0, 80).map((s: any) =>
-      sendEmail(s.email, `New ${opp.type} matching your skills on Talaash`,
-        `<div style="font-family:sans-serif"><h2>${escapeHtml(opp.title)}</h2><p>A new ${escapeHtml(opp.type)} matching your skills is live on Talaash. Check the deadline and eligibility, then apply with your profile.</p><p><a href="${site}/opportunities">Open opportunities</a></p></div>`)));
+      sendTemplated(s.email, opportunityMatchEmail(s.name || null, opp.type, opp.title, "/opportunities"))));
     return { notified: matched.length, emailed: results.filter((r) => r.status === "fulfilled" && (r.value as any)?.sent).length };
   } catch (e) { console.error("[notify] matching failed", e); return { notified: 0, emailed: 0 }; }
 }
