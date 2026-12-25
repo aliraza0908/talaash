@@ -3,6 +3,26 @@ import { fetchWithTimeout } from "@/lib/client";
 // Profile type + client helper for the MongoDB API (Auth.js session cookie).
 // Field names match the serialized API contract (snake_case).
 
+export type StudentProject = { title: string; description: string; link: string | null };
+export type StudentInternship = { organization: string; role: string; duration: string };
+export type Affiliation = {
+  company_id: string;
+  company_name: string | null;
+  company_avatar_url: string | null;
+  role: string;
+};
+export type CompanyPerson = {
+  id: string;
+  name: string;
+  avatar_url: string | null;
+  institute: string | null;
+  degree: string | null;
+  semester: string | null;
+  city: string | null;
+  skills: string[];
+  affiliation_role: string;
+};
+
 export type ProfileRow = {
   id: string;
   name: string;
@@ -26,6 +46,13 @@ export type ProfileRow = {
   verification_badge?: string | null;
   student_verification_status?: string | null;
   student_verification_method?: string | null;
+  cgpa?: number | null;
+  gender?: string | null;
+  province?: string | null;
+  projects?: StudentProject[];
+  internships?: StudentInternship[];
+  affiliations?: Affiliation[];
+  people?: CompanyPerson[];
   roll_number?: string | null;
   student_card_submitted?: boolean;
   student_card_rejection_reason?: string | null;
@@ -59,6 +86,32 @@ export function normalizeProfile(raw: unknown): ProfileRow | null {
     verification_badge: str(r.verification_badge),
     student_verification_status: str(r.student_verification_status),
     student_verification_method: str(r.student_verification_method),
+    cgpa: typeof r.cgpa === "number" ? r.cgpa : null,
+    gender: str(r.gender),
+    province: str(r.province),
+    projects: Array.isArray(r.projects)
+      ? (r.projects as Record<string, unknown>[]).map((item) => ({
+          title: str(item.title) || "",
+          description: str(item.description) || "",
+          link: str(item.link),
+        })).filter((item) => item.title)
+      : [],
+    internships: Array.isArray(r.internships)
+      ? (r.internships as Record<string, unknown>[]).map((item) => ({
+          organization: str(item.organization) || "",
+          role: str(item.role) || "",
+          duration: str(item.duration) || "",
+        })).filter((item) => item.organization)
+      : [],
+    affiliations: Array.isArray(r.affiliations)
+      ? (r.affiliations as Record<string, unknown>[]).map((item) => ({
+          company_id: String(item.company_id ?? item.companyId ?? ""),
+          company_name: str(item.company_name),
+          company_avatar_url: str(item.company_avatar_url),
+          role: str(item.role) || "",
+        })).filter((item) => item.company_id)
+      : [],
+    people: Array.isArray(r.people) ? (r.people as CompanyPerson[]) : [],
     roll_number: str(r.roll_number),
     student_card_submitted: Boolean(r.student_card_submitted),
     student_card_rejection_reason: str(r.student_card_rejection_reason),
