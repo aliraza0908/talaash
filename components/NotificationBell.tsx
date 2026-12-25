@@ -125,7 +125,7 @@ export default function NotificationBell() {
         )}
       </button>
       {open && (
-        <div className="absolute right-0 top-12 z-50 w-80 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xl">
+        <div className="fixed right-2 top-16 z-[90] w-80 max-w-[calc(100vw-16px)] overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xl sm:absolute sm:right-0 sm:top-12">
           <div className="flex items-center justify-between border-b border-slate-100 p-4">
             <strong>Notifications</strong>
             {!signedOut && (

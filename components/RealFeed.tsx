@@ -539,7 +539,7 @@ function ProfileCard({ profile, signedOut }: { profile: ProfileRow | null; signe
           {profile?.name || (signedOut ? "Welcome to Talaash" : "Your profile")}
         </h2>
         <p className="mt-1 text-xs leading-5 text-slate-500">
-          {profile ? `${profile.role} · Building a better portfolio` : "Sign in to share your work and connect."}
+          {profile ? [profile.role, profile.degree?.replace("Other: ", ""), profile.semester ? `${profile.semester} semester` : null, profile.institute?.replace("Other: ", "")].filter(Boolean).join(" · ") : "Sign in to share your work and connect."}
         </p>
         {profile && (
           <a

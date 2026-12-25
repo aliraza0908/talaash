@@ -45,19 +45,37 @@ export async function POST(request: Request) {
     if (role === "Student" && !/\.(edu\.pk|ac\.pk)$/.test(email.split("@")[1] || "")) {
       return NextResponse.json({ error: "Students need a .edu.pk or .ac.pk email." }, { status: 400 });
     }
+    const avatar = optionalText("Profile picture link", body.avatar_url, LIMITS.avatarUrl);
+    if (avatar.error) return NextResponse.json({ error: avatar.error }, { status: 400 });
+    if (avatar.value && !avatar.value.startsWith("https://res.cloudinary.com/")) {
+      return NextResponse.json({ error: "Profile picture must be uploaded through Talaash." }, { status: 400 });
+    }
+    // Everything entered in onboarding is saved on the user record, so
+    // profile/feed show it immediately after verification — no re-entry.
+    const onboarding = {
+      name, role,
+      institute: cleaned["Institute"], degree: cleaned["Degree"],
+      semester: cleaned["Semester"], city: cleaned["City"],
+      skills,
+      bio: cleaned["Short intro"], workWanted: cleaned["What work do you want?"],
+      companyType: cleaned["Company type"], description: cleaned["Description"],
+      avatarUrl: avatar.value,
+    };
     await connectDb();
     const existing = await User.findOne({ email });
     if (existing?.emailVerified) return NextResponse.json({ error: "An account with this email already exists. Please log in." }, { status: 409 });
     if (!existing) {
       await User.create({
-        name, email, role,
+        email,
         passwordHash: await bcrypt.hash(password, 12),
-        institute: cleaned["Institute"], degree: cleaned["Degree"],
-        semester: cleaned["Semester"], city: cleaned["City"],
-        skills,
-        bio: cleaned["Short intro"], workWanted: cleaned["What work do you want?"],
-        companyType: cleaned["Company type"], description: cleaned["Description"],
+        ...onboarding,
       });
+    } else {
+      // Re-registering an unverified account (e.g. first attempt never
+      // verified): refresh onboarding fields instead of dropping them.
+      Object.assign(existing, onboarding);
+      existing.passwordHash = await bcrypt.hash(password, 12);
+      await existing.save();
     }
     const sent = await issueOtp(email, "signup");
     if (!sent.sent) return NextResponse.json({ error: sent.error || "Verification email could not be sent." }, { status: 502 });

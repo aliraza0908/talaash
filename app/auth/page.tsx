@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { fetchWithTimeout } from "@/lib/client";
+import { uploadToCloudinary } from "@/lib/cloudinary";
 import { useRouter } from "next/navigation";
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
@@ -98,7 +99,12 @@ export default function AuthPage() {
         }
         const callback = new URLSearchParams(window.location.search).get("callbackUrl"); router.push(callback && callback.startsWith("/") && !callback.startsWith("//") ? callback : "/feed"); router.refresh(); return;
       }
-      const response = await fetchWithTimeout("/api/auth/register", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: form.name, email: form.email, password: form.password, role, institute: role === "Client" ? form.company : form.institute, degree: form.degree, semester: form.semester, city: form.city, skills, bio: form.intro, work_wanted: form.work, company_type: form.companyType, description: form.description }) });
+      let avatarUrl: string | undefined;
+      if (form.photo) {
+        try { avatarUrl = await uploadToCloudinary(form.photo); }
+        catch (uploadError) { setError(uploadError instanceof Error ? uploadError.message : "Profile photo could not be uploaded."); return; }
+      }
+      const response = await fetchWithTimeout("/api/auth/register", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: form.name, email: form.email, password: form.password, role, institute: role === "Client" ? form.company : form.institute, degree: form.degree, semester: form.semester, city: form.city, skills, bio: form.intro, work_wanted: form.work, company_type: form.companyType, description: form.description, avatar_url: avatarUrl }) });
       const payload = await response.json().catch(() => ({}));
       if (!response.ok) { setError(payload.error || "Account could not be created."); return; }
       setMessage(`We sent a 6-digit verification code to ${form.email}. Enter it below to activate your account.`);
