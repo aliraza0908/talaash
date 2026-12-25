@@ -1,3 +1,4 @@
+import mongoose from "mongoose";
 import { Follow, Notification, User } from "./models";
 import { sendEmail } from "./email";
 
@@ -46,13 +47,31 @@ export async function notifyFollowersOfClientPost(opts: {
   link: string;
 }) {
   try {
-    const follows = await Follow.find({ followingId: opts.clientId })
+    const follows = await Follow.find({ followingId: opts.clientId, muted: { $ne: true } })
       .select("followerId")
       .lean();
     const followerIds = follows
       .map((row: { followerId: unknown }) => String(row.followerId))
       .filter((id: string) => id && id !== opts.clientId);
     if (followerIds.length === 0) return { notified: 0, emailed: 0 };
+    // Throttle: max 3 client-post notifications per follower per day from
+    // the same author; the 4th becomes one digest note, then silence.
+    const dayStart = new Date(); dayStart.setHours(0, 0, 0, 0);
+    const todays = await Notification.aggregate([
+      { $match: { userId: { $in: followerIds.map((id: string) => new mongoose.Types.ObjectId(id)) }, actorId: new mongoose.Types.ObjectId(opts.clientId), type: { $in: ["client_post", "client_digest"] }, createdAt: { $gte: dayStart } } },
+      { $group: { _id: "$userId", n: { $sum: 1 } } },
+    ]).catch(() => []);
+    const counts = new Map(todays.map((r: any) => [String(r._id), r.n]));
+    const allowed = followerIds.filter((id: string) => (counts.get(id) || 0) < 3);
+    const digestIds = followerIds.filter((id: string) => (counts.get(id) || 0) === 3);
+    if (digestIds.length) {
+      await Notification.insertMany(digestIds.map((userId: string) => ({
+        userId, actorId: opts.clientId, type: "client_digest",
+        text: `${opts.clientLabel} published more updates today. Open their page to see them all.`,
+        link: "/network",
+      })), { ordered: false }).catch(() => {});
+    }
+    if (allowed.length === 0) return { notified: digestIds.length, emailed: 0 };
 
     const kind =
       opts.postType === "gig"
@@ -67,7 +86,7 @@ export async function notifyFollowersOfClientPost(opts: {
       : `${opts.clientLabel} published ${kind}.`;
 
     await Notification.insertMany(
-      followerIds.map((userId) => ({
+      allowed.map((userId: string) => ({
         userId,
         actorId: opts.clientId,
         type: "client_post",
@@ -80,7 +99,7 @@ export async function notifyFollowersOfClientPost(opts: {
     // Email too, best-effort. Resend free tier is 100/day, so a very
     // large follower list can outrun it; in-app is the reliable copy.
     const followers = await User.find({
-      _id: { $in: followerIds },
+      _id: { $in: allowed },
       emailVerified: { $ne: null },
       banned: { $ne: true },
     })
@@ -101,7 +120,7 @@ export async function notifyFollowersOfClientPost(opts: {
     const emailed = results.filter(
       (r) => r.status === "fulfilled" && (r.value as { sent?: boolean })?.sent,
     ).length;
-    return { notified: followerIds.length, emailed };
+    return { notified: allowed.length + digestIds.length, emailed };
   } catch (error) {
     console.error("[notify] notifyFollowersOfClientPost failed", error);
     return { notified: 0, emailed: 0 };

@@ -1,10 +1,11 @@
 import { NextResponse } from "next/server";
 import { connectDb } from "@/lib/server/db";
-import { User } from "@/lib/server/models";
+import { PrivateUpload, User } from "@/lib/server/models";
+import { claimCard, findClaimableCard } from "@/lib/server/private-card";
 import { getAuthUser, readJson, serverError, unauthorized } from "@/lib/server/http";
 import { normalizeRollNumber, rollNumberError } from "@/lib/limits";
 import { instituteError } from "@/lib/profile-options";
-import { studentCardUrlError, studentVerification } from "@/lib/server/student-verification";
+import { studentVerification } from "@/lib/server/student-verification";
 
 // Submit / replace / delete your own student card. The card image URL is
 // never returned here or on any public profile; only /api/admin sees it.
@@ -14,8 +15,9 @@ export async function POST(request: Request) {
     const me = await getAuthUser();
     if (!me) return unauthorized();
     const body = await readJson(request);
-    const cardInvalid = studentCardUrlError(body.student_card_url);
-    if (cardInvalid) return NextResponse.json({ error: cardInvalid }, { status: 400 });
+    if (!body.student_card_upload_id || !body.student_card_token) {
+      return NextResponse.json({ error: "Upload a clear photo of the front of your student card." }, { status: 400 });
+    }
     const rollInvalid = rollNumberError(body.roll_number);
     if (rollInvalid) return NextResponse.json({ error: rollInvalid }, { status: 400 });
     const institute = typeof body.institute === "string" ? body.institute.trim() : "";
@@ -32,9 +34,14 @@ export async function POST(request: Request) {
     if (studentVerification(user).emailDomainVerified) {
       return NextResponse.json({ error: "Your institute is already verified by your university email." }, { status: 400 });
     }
+    const cardRow = await findClaimableCard(body.student_card_upload_id, body.student_card_token);
+    if (!cardRow) return NextResponse.json({ error: "That student card photo could not be verified. Please upload it again." }, { status: 400 });
+    if (user.studentCardUploadId) await PrivateUpload.deleteOne({ _id: user.studentCardUploadId });
+    await claimCard(cardRow, user._id);
     user.studentVerificationMethod = "card";
     user.studentVerificationStatus = "pending";
-    user.studentCardUrl = String(body.student_card_url).trim();
+    user.studentCardUploadId = cardRow._id;
+    user.studentCardUrl = undefined;
     user.rollNumber = normalizeRollNumber(body.roll_number);
     if (institute) user.institute = institute;
     user.studentCardSubmittedAt = new Date();
@@ -58,10 +65,12 @@ export async function DELETE() {
     await connectDb();
     const user = await User.findById(me.id);
     if (!user) return NextResponse.json({ error: "Profile not found." }, { status: 404 });
-    if (!user.studentCardUrl) {
+    if (!user.studentCardUrl && !user.studentCardUploadId) {
       return NextResponse.json({ error: "No student card photo is stored on your account." }, { status: 400 });
     }
     const wasPending = user.studentVerificationStatus === "pending";
+    if (user.studentCardUploadId) await PrivateUpload.deleteOne({ _id: user.studentCardUploadId });
+    user.studentCardUploadId = undefined;
     user.studentCardUrl = undefined;
     if (wasPending) {
       // Deleting a pending card withdraws the application.

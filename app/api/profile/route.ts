@@ -68,7 +68,7 @@ function publicProfile(user: Record<string, unknown>, includeEmail: boolean) {
     ...(includeEmail
       ? {
           roll_number: user.rollNumber || null,
-          student_card_submitted: Boolean(user.studentCardUrl),
+          student_card_submitted: Boolean(user.studentCardUrl || user.studentCardUploadId),
           student_card_rejection_reason: user.studentCardRejectionReason || null,
         }
       : {}),

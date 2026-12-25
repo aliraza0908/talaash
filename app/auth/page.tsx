@@ -112,10 +112,10 @@ export default function AuthPage() {
         }
         const callback = new URLSearchParams(window.location.search).get("callbackUrl"); router.push(callback && callback.startsWith("/") && !callback.startsWith("//") ? callback : "/feed"); router.refresh(); return;
       }
-      let studentCardUrl: string | undefined;
+      let studentCardRef: { upload_id: string; token: string } | undefined;
       if (role === "Student" && form.verificationMethod === "card") {
         if (!form.cardPhoto) { setError("Student card ki tasveer lagayein."); setLoading(false); return; }
-        try { studentCardUrl = await uploadStudentCard(form.cardPhoto); }
+        try { studentCardRef = await uploadStudentCard(form.cardPhoto); }
         catch (uploadError) { setError(uploadError instanceof Error ? uploadError.message : "Student card upload nahi ho saka."); setLoading(false); return; }
       }
       let avatarUrl: string | undefined;
@@ -123,7 +123,7 @@ export default function AuthPage() {
         try { avatarUrl = await uploadToCloudinary(form.photo); }
         catch (uploadError) { setError(uploadError instanceof Error ? uploadError.message : "Profile photo could not be uploaded."); return; }
       }
-      const response = await fetchWithTimeout("/api/auth/register", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: form.name, email: form.email, password: form.password, role, institute: role === "Client" ? undefined : form.institute, degree: role === "Client" ? undefined : form.degree, semester: role === "Client" ? undefined : form.semester, city: form.city, skills, bio: form.intro, work_wanted: form.work, company_name: role === "Client" ? form.company : undefined, company_type: role === "Client" ? form.companyType : undefined, industry: role === "Client" ? form.industry : undefined, description: form.description, avatar_url: avatarUrl, cgpa: role === "Student" && form.cgpa.trim() ? Number(form.cgpa) : undefined, projects: role === "Student" && form.projectTitle.trim() ? [{ title: form.projectTitle, description: form.projectDescription, link: form.projectLink || null }] : undefined, internships: role === "Student" && form.internshipOrganization.trim() ? [{ organization: form.internshipOrganization, role: form.internshipRole, duration: form.internshipDuration }] : undefined, verification_method: role === "Student" ? form.verificationMethod : undefined, roll_number: role === "Student" && form.verificationMethod === "card" ? form.rollNumber : undefined, student_card_url: studentCardUrl }) });
+      const response = await fetchWithTimeout("/api/auth/register", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: form.name, email: form.email, password: form.password, role, institute: role === "Client" ? undefined : form.institute, degree: role === "Client" ? undefined : form.degree, semester: role === "Client" ? undefined : form.semester, city: form.city, skills, bio: form.intro, work_wanted: form.work, company_name: role === "Client" ? form.company : undefined, company_type: role === "Client" ? form.companyType : undefined, industry: role === "Client" ? form.industry : undefined, description: form.description, avatar_url: avatarUrl, cgpa: role === "Student" && form.cgpa.trim() ? Number(form.cgpa) : undefined, projects: role === "Student" && form.projectTitle.trim() ? [{ title: form.projectTitle, description: form.projectDescription, link: form.projectLink || null }] : undefined, internships: role === "Student" && form.internshipOrganization.trim() ? [{ organization: form.internshipOrganization, role: form.internshipRole, duration: form.internshipDuration }] : undefined, verification_method: role === "Student" ? form.verificationMethod : undefined, roll_number: role === "Student" && form.verificationMethod === "card" ? form.rollNumber : undefined, student_card_upload_id: studentCardRef?.upload_id, student_card_token: studentCardRef?.token }) });
       const payload = await response.json().catch(() => ({}));
       if (!response.ok) { setError(payload.error || "Account could not be created."); return; }
       setMessage(`We sent a 6-digit verification code to ${form.email}. Enter it below to activate your account.`);

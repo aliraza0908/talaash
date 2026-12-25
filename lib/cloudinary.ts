@@ -23,7 +23,9 @@ export async function uploadToCloudinary(
   if (!response.ok || !payload.secure_url) {
     throw new Error(payload?.error?.message || "Upload failed. Please try again.");
   }
-  return payload.secure_url as string;
+  const url = payload.secure_url as string;
+  fetch("/api/uploads/track", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ url }) }).catch(() => {});
+  return url;
 }
 
 /**
@@ -70,19 +72,15 @@ export async function downloadPdfAttachment(url: string, name: string): Promise<
   window.setTimeout(() => URL.revokeObjectURL(objectUrl), 4000);
 }
 
-/** Student-card photo: image-only, stored in its own folder. The URL is
- * only ever returned by the admin API, never on a public profile. */
-export async function uploadStudentCard(file: File): Promise<string> {
+/** Student-card photo: PRIVATE storage via our server, never a public
+ * URL. Returns the claim reference registration must present. */
+export async function uploadStudentCard(file: File): Promise<{ upload_id: string; token: string }> {
   const invalid = await validateUploadFile(file, "image");
   if (invalid) throw new Error(invalid);
   const form = new FormData();
   form.append("file", file);
-  form.append("upload_preset", PRESET);
-  form.append("folder", "talaash-student-cards");
-  const response = await fetchWithTimeout(`https://api.cloudinary.com/v1_1/${CLOUD}/image/upload`, { method: "POST", body: form }, 60000);
+  const response = await fetchWithTimeout("/api/student-card-upload", { method: "POST", body: form }, 60000);
   const payload = await response.json().catch(() => ({}));
-  if (!response.ok || !payload.secure_url) {
-    throw new Error(payload?.error?.message || "Student card upload failed. Please try again.");
-  }
-  return payload.secure_url as string;
+  if (!response.ok || !payload.upload_id) throw new Error(payload?.error || "Student card upload failed. Please try again.");
+  return { upload_id: payload.upload_id, token: payload.token };
 }

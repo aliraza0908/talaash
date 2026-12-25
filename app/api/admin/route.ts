@@ -55,7 +55,7 @@ export async function GET() {
       // Student-card queue: pending first. Card image URL is returned
       // ONLY in this admin response, never on public profiles.
       User.find({ studentVerificationMethod: "card", studentVerificationStatus: { $in: ["pending", "rejected", "approved"] } })
-        .select("name email institute degree semester rollNumber studentCardUrl studentVerificationStatus studentCardSubmittedAt studentCardReviewedAt studentCardRejectionReason avatarUrl")
+        .select("name email institute degree semester rollNumber studentCardUrl studentCardUploadId studentVerificationStatus studentCardSubmittedAt studentCardReviewedAt studentCardRejectionReason avatarUrl")
         .sort({ studentVerificationStatus: 1, studentCardSubmittedAt: -1 })
         .limit(100)
         .lean(),
@@ -82,7 +82,7 @@ export async function GET() {
           degree: row.degree || null,
           semester: row.semester || null,
           roll_number: row.rollNumber || null,
-          card_url: row.studentCardUrl || null,
+          card_url: (row.studentCardUploadId || row.studentCardUrl) ? `/api/admin/student-card?user_id=${row._id}` : null,
           status: row.studentVerificationStatus,
           submitted_at: toIso(row.studentCardSubmittedAt),
           reviewed_at: toIso(row.studentCardReviewedAt),

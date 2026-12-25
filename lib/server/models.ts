@@ -53,7 +53,8 @@ const userSchema = new Schema({
   studentVerificationMethod: { type: String, enum: ["email", "card", null], default: null },
   studentVerificationStatus: { type: String, enum: ["not_required", "pending", "approved", "rejected"], default: "not_required", index: true },
   rollNumber: { type: String, maxlength: LIMITS.rollNumber, uppercase: true, trim: true },
-  studentCardUrl: { type: String, maxlength: LIMITS.avatarUrl },
+  studentCardUrl: { type: String, maxlength: LIMITS.avatarUrl }, // legacy only, migrated to private storage on admin view
+  studentCardUploadId: { type: Schema.Types.ObjectId, ref: "PrivateUpload" },
   studentCardSubmittedAt: { type: Date, default: null },
   studentCardReviewedAt: { type: Date, default: null },
   studentCardRejectionReason: { type: String, maxlength: 500 },
@@ -130,6 +131,7 @@ const notificationSchema = new Schema({
 }, { timestamps: true });
 
 const followSchema = new Schema({
+  muted: { type: Boolean, default: false },
   followerId: { type: Schema.Types.ObjectId, ref: "User", required: true, index: true },
   // The followed account is a Client page.
   followingId: { type: Schema.Types.ObjectId, ref: "User", required: true, index: true },
@@ -171,6 +173,26 @@ const applicationSchema = new Schema({
 }, { timestamps: true });
 applicationSchema.index({ postId: 1, applicantId: 1 }, { unique: true });
 
+// Private uploads (student cards): bytes live in MongoDB, never a public
+// URL. Unclaimed uploads expire after 24h (TTL) so failed registrations
+// leave no orphan card photos behind.
+const privateUploadSchema = new Schema({
+  data: { type: Buffer, required: true },
+  contentType: { type: String, required: true, maxlength: 40 },
+  tokenHash: { type: String, required: true },
+  claimedBy: { type: Schema.Types.ObjectId, ref: "User", default: null, index: true },
+  expiresAt: { type: Date, default: null, index: { expireAfterSeconds: 0 } },
+}, { timestamps: true });
+// Public media uploaded before its post exists: tracked so a cleanup job
+// can report/delete orphans older than 24h.
+const pendingMediaSchema = new Schema({
+  url: { type: String, required: true, unique: true, maxlength: 500 },
+  userId: { type: Schema.Types.ObjectId, ref: "User", default: null },
+  expiresAt: { type: Date, required: true, index: true },
+}, { timestamps: true });
+
+export const PrivateUpload = models.PrivateUpload || model("PrivateUpload", privateUploadSchema);
+export const PendingMedia = models.PendingMedia || model("PendingMedia", pendingMediaSchema);
 export const User = models.User || model("User", userSchema);
 export const OtpCode = models.OtpCode || model("OtpCode", otpSchema);
 export const Post = models.Post || model("Post", postSchema);

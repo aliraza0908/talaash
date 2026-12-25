@@ -5,7 +5,7 @@ import { User } from "@/lib/server/models";
 import { issueOtp } from "@/lib/server/otp";
 import { readJson, serverError } from "@/lib/server/http";
 import { LIMITS, cleanCgpa, cleanInternships, cleanProjects, cleanSkills, emailError, nameError, normalizeRollNumber, optionalText, passwordError, rollNumberError } from "@/lib/limits";
-import { studentCardUrlError } from "@/lib/server/student-verification";
+import { claimCard, findClaimableCard } from "@/lib/server/private-card";
 import { clientIp, rateLimit } from "@/lib/server/rate-limit";
 import { businessTypeError, degreeError, industryError, instituteError, instituteMismatchError, semesterError } from "@/lib/profile-options";
 
@@ -76,8 +76,9 @@ export async function POST(request: Request) {
       }
       const rollInvalid = rollNumberError(body.roll_number);
       if (rollInvalid) return NextResponse.json({ error: rollInvalid }, { status: 400 });
-      const cardInvalid = studentCardUrlError(body.student_card_url);
-      if (cardInvalid) return NextResponse.json({ error: cardInvalid }, { status: 400 });
+      if (!body.student_card_upload_id || !body.student_card_token) {
+        return NextResponse.json({ error: "Upload a clear photo of the front of your student card." }, { status: 400 });
+      }
     }
     if (role === "Student" && verificationMethod === "email" && !/\.(edu\.pk|ac\.pk)$/.test(email.split("@")[1] || "")) {
       return NextResponse.json({ error: "Students need a .edu.pk or .ac.pk email." }, { status: 400 });
@@ -108,7 +109,7 @@ export async function POST(request: Request) {
       studentVerificationMethod: verificationMethod,
       studentVerificationStatus: verificationMethod === "card" ? "pending" : "not_required",
       rollNumber: verificationMethod === "card" ? normalizeRollNumber(body.roll_number) : undefined,
-      studentCardUrl: verificationMethod === "card" ? String(body.student_card_url).trim() : undefined,
+      studentCardUrl: undefined,
       studentCardSubmittedAt: verificationMethod === "card" ? new Date() : undefined,
       studentCardReviewedAt: undefined,
       studentCardRejectionReason: undefined,
@@ -117,10 +118,18 @@ export async function POST(request: Request) {
       companyRejectionReason: undefined,
     };
     await connectDb();
+    // Server-authoritative card check: the private upload must exist,
+    // be unclaimed and match its claim token. Public/fake URLs rejected.
+    let cardRow: any = null;
+    if (role === "Student" && verificationMethod === "card") {
+      cardRow = await findClaimableCard(body.student_card_upload_id, body.student_card_token);
+      if (!cardRow) return NextResponse.json({ error: "That student card photo could not be verified. Please upload it again." }, { status: 400 });
+    }
     const existing = await User.findOne({ email });
     if (existing?.emailVerified) return NextResponse.json({ error: "An account with this email already exists. Please log in." }, { status: 409 });
+    let savedUser: any = existing;
     if (!existing) {
-      await User.create({
+      savedUser = await User.create({
         email,
         passwordHash: await bcrypt.hash(password, 12),
         ...onboarding,
@@ -132,6 +141,7 @@ export async function POST(request: Request) {
       existing.passwordHash = await bcrypt.hash(password, 12);
       await existing.save();
     }
+    if (cardRow && savedUser) { await claimCard(cardRow, savedUser._id); savedUser.studentCardUploadId = cardRow._id; await savedUser.save(); }
     const sent = await issueOtp(email, "signup");
     if (!sent.sent) return NextResponse.json({ error: sent.error || "Verification email could not be sent." }, { status: 502 });
     return NextResponse.json({

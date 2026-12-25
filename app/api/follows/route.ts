@@ -13,7 +13,7 @@ async function followState(meId: string | null, targetId: string) {
   const [followerCount, followingCount, mine, followers] = await Promise.all([
     Follow.countDocuments({ followingId: targetId }),
     Follow.countDocuments({ followerId: targetId }),
-    meId ? Follow.exists({ followerId: meId, followingId: targetId }) : null,
+    meId ? Follow.findOne({ followerId: meId, followingId: targetId }).select("muted").lean() : null,
     Follow.find({ followingId: targetId })
       .sort({ createdAt: -1 })
       .limit(50)
@@ -24,6 +24,7 @@ async function followState(meId: string | null, targetId: string) {
     follower_count: followerCount,
     following_count: followingCount,
     is_following: Boolean(mine),
+    muted: Boolean((mine as any)?.muted),
     followers: followers
       .map((row: Record<string, any>) => row.followerId)
       .filter((user: Record<string, any> | null) => user && user._id)
@@ -117,4 +118,19 @@ export async function DELETE(request: Request) {
   } catch (error) {
     return serverError(error, "DELETE /api/follows");
   }
+}
+
+// Mute/unmute a followed client's post notifications.
+export async function PATCH(request: Request) {
+  try {
+    const me = await getAuthUser();
+    if (!me) return unauthorized("Sign in first.");
+    const body = await readJson(request);
+    const targetId = String(body.user_id || body.following_id || "");
+    if (!isValidId(targetId)) return NextResponse.json({ error: "Invalid user." }, { status: 400 });
+    await connectDb();
+    const row = await Follow.findOneAndUpdate({ followerId: me.id, followingId: targetId }, { muted: Boolean(body.muted) }, { new: true });
+    if (!row) return NextResponse.json({ error: "You do not follow this page." }, { status: 404 });
+    return NextResponse.json({ ok: true, muted: row.muted });
+  } catch (error) { return serverError(error, "PATCH /api/follows"); }
 }
