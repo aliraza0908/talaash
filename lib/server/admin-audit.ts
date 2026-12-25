@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { connectDb } from "./db";
 import { User } from "./models";
 import { ensureAdmin } from "./admin";
+import { effectiveLevel, hasPermission, type AdminPermission } from "./admin-management";
 import { getAuthUser, unauthorized } from "./http";
 
 // Admin authority + audit trail (25 Dec 2026).
@@ -39,6 +40,9 @@ export type AdminActor = {
   email?: string;
   role?: string;
   banned?: boolean;
+  adminLevel?: string | null;
+  adminPermissions?: string[];
+  baseRole?: string | null;
 };
 
 export type RequireAdminResult =
@@ -54,7 +58,7 @@ export async function requireAdmin(): Promise<RequireAdminResult> {
   if (!me) return { error: unauthorized() };
   await connectDb();
   const actor = (await User.findById(me.id)
-    .select("name email role banned")
+    .select("name email role banned adminLevel adminPermissions baseRole")
     .lean()) as AdminActor | null;
   if (!actor || !(await ensureAdmin(actor))) {
     return {
@@ -101,4 +105,18 @@ export async function auditAdmin(
   } catch (error) {
     console.error("[admin-audit] failed to write audit log", action, error);
   }
+}
+
+/** 403 response unless the actor is a super admin. */
+export function requireSuper(actor: AdminActor): NextResponse | null {
+return effectiveLevel(actor) === "super"
+    ? null
+    : NextResponse.json({ error: "Only a super admin can manage admins." }, { status: 403 });
+}
+
+/** 403 response unless the actor holds the permission (super holds all). */
+export function requirePermission(actor: AdminActor, permission: AdminPermission): NextResponse | null {
+  return hasPermission(actor, permission)
+    ? null
+    : NextResponse.json({ error: "Your admin role does not include this permission." }, { status: 403 });
 }
