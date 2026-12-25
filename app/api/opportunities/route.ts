@@ -6,6 +6,8 @@ import { getAuthUser, readJson, serverError, unauthorized } from "@/lib/server/h
 import { isValidId, serializeAuthor, toIso } from "@/lib/server/serialize";
 import { notify, notifyMatchingStudents } from "@/lib/server/notify";
 import { deadlineLabel, eligibilityReasons } from "@/lib/opportunities";
+import { scoreOpportunity } from "@/lib/personalize";
+import { checklistProgress, profileChecklist } from "@/lib/retention";
 import { companyGateResponse, verificationGate } from "@/lib/server/student-verification";
 import { rateLimit } from "@/lib/server/rate-limit";
 import { sendTemplated } from "@/lib/server/email";
@@ -59,11 +61,31 @@ export async function GET(request: Request) {
       const apps = await OpportunityApplication.find(filterApp).sort({ createdAt: -1 }).limit(100)
         .populate("opportunityId", "title type deadline")
         .populate("applicantId", "name role avatarUrl institute degree semester cgpa city skills bio verified studentVerificationMethod studentVerificationStatus").lean();
+      // Tracker "viewed": the posting company opening its applicants
+      // list marks new applications viewed and tells the student.
+      if (!admin) {
+        const fresh = apps.filter((a: any) => a.status === "applied");
+        for (const a of fresh) {
+          await OpportunityApplication.updateOne({ _id: a._id, status: "applied" },
+            { status: "viewed", viewedAt: new Date(), $push: { statusHistory: { status: "viewed", at: new Date() } } });
+          a.status = "viewed"; a.viewedAt = new Date();
+          const title = a.opportunityId?.title || "your opportunity";
+          await notify(String(a.applicantId?._id || a.applicantId), "application",
+            `Your application for "${title}" was viewed by the company.`, "/opportunities", me.id);
+          const applicant = await User.findById(a.applicantId?._id || a.applicantId).select("name email emailVerified banned").lean() as any;
+          if (applicant?.email && applicant.emailVerified && !applicant.banned) {
+            await sendTemplated(applicant.email, applicationStatusEmail(applicant.name, title, "viewed")).catch(() => undefined);
+          }
+        }
+      }
       const myApps = await OpportunityApplication.find({ applicantId: me.id }).sort({ createdAt: -1 }).limit(50)
-        .populate("opportunityId", "title type deadline status").lean();
+        .populate("opportunityId", "title type deadline status organization").lean();
       const shape = (a: any) => ({
         id: String(a._id), status: a.status, cover_note: a.coverNote || null, created_at: toIso(a.createdAt),
-        opportunity: a.opportunityId ? { id: String(a.opportunityId._id), title: a.opportunityId.title, type: a.opportunityId.type, deadline: toIso(a.opportunityId.deadline) } : null,
+        viewed_at: toIso(a.viewedAt), updated_at: toIso(a.updatedAt),
+        status_history: (a.statusHistory?.length ? a.statusHistory : [{ status: "applied", at: a.createdAt }])
+          .map((h: any) => ({ status: h.status, at: toIso(h.at) })),
+        opportunity: a.opportunityId ? { id: String(a.opportunityId._id), title: a.opportunityId.title, type: a.opportunityId.type, deadline: toIso(a.opportunityId.deadline), organization: a.opportunityId.organization || null } : null,
         applicant: a.applicantId && a.applicantId.name ? {
           id: String(a.applicantId._id), name: a.applicantId.name, avatar_url: a.applicantId.avatarUrl || null,
           institute: a.applicantId.institute || null, degree: a.applicantId.degree || null,
@@ -100,15 +122,22 @@ export async function GET(request: Request) {
       ? await OpportunityReport.find({ status: "open" }).sort({ createdAt: -1 }).limit(50)
           .populate("opportunityId", "title type status").populate("reporterId", "name email").lean()
       : [];
+    const scored = rows.map((row: any) => ({ row, ...scoreOpportunity(row, user) }));
+    if (scope === "public" && user?.role === "Student") {
+      scored.sort((a, b) => b.score - a.score || new Date(a.row.deadline).getTime() - new Date(b.row.deadline).getTime());
+    }
+    const checklist = user ? profileChecklist(user as any) : [];
+    const progress = checklistProgress(checklist);
     return NextResponse.json({
-      opportunities: rows.map((row: any) => serializeOpp(row, {
+      opportunities: scored.map(({ row, score, reasons }: any) => serializeOpp(row, {
+        match_score: score, match_reasons: reasons,
         applications_count: countMap.get(String(row._id)) || 0,
         applied: applied.has(String(row._id)),
         eligibility_reasons: user ? eligibilityReasons(row.eligibility || {}, user) : [],
         mine: me ? String(row.posterId?._id || row.posterId) === me.id : false,
         saved: Boolean(user && (user.savedOppIds || []).map(String).includes(String(row._id))),
         dismissed: Boolean(user && (user.dismissedOppIds || []).map(String).includes(String(row._id))),
-        recommended: Boolean(user && ((user.oppPrefs?.types || []).includes(row.type) || (user.oppPrefs?.keywords || "").toLowerCase().split(/[, ]+/).filter(Boolean).some((k: string) => `${row.title} ${row.description}`.toLowerCase().includes(k)) || (user.skills || []).some((sk: string) => `${row.title} ${row.description}`.toLowerCase().includes(String(sk).toLowerCase())))),
+        recommended: score >= 30,
       })),
       reports: reports.map((r: any) => ({
         id: String(r._id), reason: r.reason, created_at: toIso(r.createdAt),
@@ -116,7 +145,12 @@ export async function GET(request: Request) {
         reporter: r.reporterId ? { name: r.reporterId.name, email: r.reporterId.email } : null,
       })),
       is_admin: admin,
-      prefs: user ? { types: user.oppPrefs?.types || [], keywords: user.oppPrefs?.keywords || "", alerts: Boolean(user.oppPrefs?.alerts) } : null,
+      prefs: user ? { types: user.oppPrefs?.types || [], keywords: user.oppPrefs?.keywords || "", alerts: Boolean(user.oppPrefs?.alerts), deadline_reminders: user.oppPrefs?.deadlineReminders !== false, whatsapp_reminders: Boolean(user.oppPrefs?.whatsappReminders) } : null,
+      profile_prompt: user && !progress.complete ? {
+        percent: progress.percent, done: progress.done, total: progress.total,
+        next: checklist.find((i) => !i.done) || null,
+        missing: checklist.filter((i) => !i.done).map((i) => i.label),
+      } : null,
     });
   } catch (error) { return serverError(error, "GET /api/opportunities"); }
 }
@@ -139,7 +173,7 @@ export async function POST(request: Request) {
     if (action === "save" || action === "dismiss" || action === "prefs") {
       if (action === "prefs") {
         const types = Array.isArray(body.types) ? [...new Set(body.types.filter((t: unknown) => ["scholarship","internship","job","gig"].includes(String(t))))] : [];
-        await User.updateOne({ _id: me.id }, { oppPrefs: { types, keywords: String(body.keywords || "").trim().slice(0, 200), alerts: body.alerts === true } });
+        await User.updateOne({ _id: me.id }, { oppPrefs: { types, keywords: String(body.keywords || "").trim().slice(0, 200), alerts: body.alerts === true, deadlineReminders: body.deadline_reminders !== false, whatsappReminders: body.whatsapp_reminders === true } });
         return NextResponse.json({ ok: true, message: "Preferences saved. Alerts use these types and keywords." });
       }
       if (!isValidId(body.opportunity_id)) return NextResponse.json({ error: "Invalid opportunity." }, { status: 400 });
@@ -171,6 +205,7 @@ export async function POST(request: Request) {
         await OpportunityApplication.create({
           opportunityId: opp._id, applicantId: me.id,
           coverNote: String(body.cover_note || "").trim().slice(0, 1000),
+          statusHistory: [{ status: "applied", at: new Date() }],
         });
       } catch (e: any) {
         if (e?.code === 11000) return NextResponse.json({ error: "You have already applied to this opportunity." }, { status: 409 });
@@ -267,7 +302,9 @@ export async function PATCH(request: Request) {
       const next = String(body.application_status || "");
       if (!["shortlisted", "rejected", "accepted"].includes(next))
         return NextResponse.json({ error: "Choose shortlisted, rejected or accepted." }, { status: 400 });
-      app.status = next; await app.save();
+      app.status = next;
+      app.statusHistory = [...(app.statusHistory || []), { status: next, at: new Date() }];
+      await app.save();
       await notify(String(app.applicantId), "application", `Your application for "${(app.opportunityId as any).title}" is now ${next}.`, "/opportunities", me.id);
       const applicant = await User.findById(app.applicantId).select("name email emailVerified banned").lean() as any;
       if (applicant?.email && applicant.emailVerified && !applicant.banned) {
