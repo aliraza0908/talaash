@@ -7,7 +7,7 @@ import {
   Post,
   User,
 } from "@/lib/server/models";
-import { auditAdmin, requireAdmin } from "@/lib/server/admin-audit";
+import { auditAdmin, requireAdmin, requirePermission } from "@/lib/server/admin-audit";
 import { serverError } from "@/lib/server/http";
 import { toIso } from "@/lib/server/serialize";
 import {
@@ -198,6 +198,7 @@ const DATASETS: Record<string, { columns: readonly string[]; load: () => Promise
 export async function GET(request: Request) {
   try {
     const { actor, error } = await requireAdmin();
+    if (!error) { const denied = requirePermission(actor, "data_export"); if (denied) return denied; }
     if (error || !actor) return error;
     const params = new URL(request.url).searchParams;
     const dataset = params.get("dataset") || "users";
