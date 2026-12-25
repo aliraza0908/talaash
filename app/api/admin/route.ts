@@ -1,32 +1,20 @@
 import { NextResponse } from "next/server";
-import { connectDb } from "@/lib/server/db";
 import { EscrowOrder, Message, Post, Report, SavedPost, User } from "@/lib/server/models";
 import { notify } from "@/lib/server/notify";
-import { ensureAdmin } from "@/lib/server/admin";
-import { getAuthUser, readJson, serverError, unauthorized } from "@/lib/server/http";
+import { auditAdmin, requireAdmin } from "@/lib/server/admin-audit";
+import { readJson, serverError } from "@/lib/server/http";
 import { isValidId, serializePost, toIso } from "@/lib/server/serialize";
 import { CARD_REJECT_REASONS, duplicateRollFlag, studentVerification } from "@/lib/server/student-verification";
 import { sendEmail } from "@/lib/server/email";
 
-/** Returns the admin user id, or a NextResponse error (401/403). */
-async function requireAdmin() {
-  const me = await getAuthUser();
-  if (!me) return { error: unauthorized() };
-  await connectDb();
-  // Live DB role check: a demoted/banned admin's JWT must not keep working.
-  const actor = await User.findById(me.id).select("role banned email").lean();
-  if (!actor || !(await ensureAdmin(actor))) {
-    return {
-      error: NextResponse.json({ error: "Admin access only." }, { status: 403 }),
-    };
-  }
-  return { me };
-}
-
-export async function GET() {
+// Admin gate is the shared requireAdmin() in lib/server/admin-audit.ts:
+// live DB role check (a demoted/banned admin's JWT stops working) plus
+// ADMIN_EMAIL promotion. Every view/action below writes an audit log.
+export async function GET(request: Request) {
   try {
-    const { me, error } = await requireAdmin();
-    if (error || !me) return error;
+    const { me, actor, error } = await requireAdmin();
+    if (error || !me || !actor) return error;
+    await auditAdmin(actor, "admin.dashboard.view", { request });
 
     const [users, posts, gigs, messages, userRows, postRows, escrowRows, cardRows] = await Promise.all([
       User.countDocuments({}),
@@ -150,8 +138,8 @@ export async function GET() {
 
 export async function PATCH(request: Request) {
   try {
-    const { me, error } = await requireAdmin();
-    if (error || !me) return error;
+    const { me, actor, error } = await requireAdmin();
+    if (error || !me || !actor) return error;
 
     const body = await readJson(request);
 
@@ -172,6 +160,9 @@ export async function PATCH(request: Request) {
         await sendEmail(student.email, "Your Talaash student verification is approved",
           `<div style="font-family:sans-serif"><p>Your student card is verified. Your Talaash account is fully active now.</p></div>`).catch(() => ({ sent: false }));
       }
+      await auditAdmin(actor, "admin.student_card.bulk_approve", {
+        targetType: "student_card", details: { requested: ids.length, approved }, request,
+      });
       return NextResponse.json({ ok: true, approved });
     }
 
@@ -208,6 +199,10 @@ export async function PATCH(request: Request) {
         decision === "approved" ? "Your Talaash student verification is approved" : "Your Talaash student verification needs a clearer card",
         `<div style="font-family:sans-serif"><h2>${decision === "approved" ? "Student verification approved" : "Student verification update"}</h2><p>${text}</p><p><a href="https://talaash.microx.tech/profile">Open your Talaash profile</a></p></div>`,
       ).catch(() => ({ sent: false }));
+      await auditAdmin(actor, "admin.student_card.decision", {
+        targetType: "user", targetId: String(student._id),
+        details: { decision, reason_code: reasonCode || null }, request,
+      });
       return NextResponse.json({ ok: true, status: decision });
     }
 
@@ -231,12 +226,19 @@ export async function PATCH(request: Request) {
       await notify(String(company._id), "company_verification", text, "/profile", me.id);
       await sendEmail(company.email, decision === "approved" ? "Your Talaash company page is approved" : "Your Talaash company page update",
         `<div style="font-family:sans-serif"><p>${text}</p></div>`).catch(() => ({ sent: false }));
+      await auditAdmin(actor, "admin.company.decision", {
+        targetType: "user", targetId: String(company._id),
+        details: { decision }, request,
+      });
       return NextResponse.json({ ok: true, status: decision });
     }
     // Report resolution.
     if (body.report_id) {
       if (!isValidId(body.report_id)) return NextResponse.json({ error: "Invalid report." }, { status: 400 });
       await Report.findByIdAndUpdate(body.report_id, { status: "resolved" });
+      await auditAdmin(actor, "admin.report.resolve", {
+        targetType: "report", targetId: String(body.report_id), request,
+      });
       return NextResponse.json({ ok: true });
     }
 
@@ -291,6 +293,10 @@ export async function PATCH(request: Request) {
       const [buyerText, sellerText] = messages[next];
       await notify(String(order.buyerId), "escrow", buyerText, `/explore/${String((order.postId as { _id?: unknown })?._id || order.postId)}`);
       await notify(String(order.sellerId), "escrow", sellerText, `/explore/${String((order.postId as { _id?: unknown })?._id || order.postId)}`);
+      await auditAdmin(actor, "admin.escrow.transition", {
+        targetType: "escrow", targetId: String(body.escrow_id),
+        details: { from: order.status, to: next, amount_pkr: order.amountPkr }, request,
+      });
       return NextResponse.json({ ok: true, status: next });
     }
 
@@ -317,6 +323,10 @@ export async function PATCH(request: Request) {
       .select("_id")
       .lean();
     if (!user) return NextResponse.json({ error: "User not found." }, { status: 404 });
+    await auditAdmin(actor, "admin.user.patch", {
+      targetType: "user", targetId: String(body.user_id),
+      details: { ...patch }, request,
+    });
     return NextResponse.json({ ok: true });
   } catch (error) {
     return serverError(error, "PATCH /api/admin");

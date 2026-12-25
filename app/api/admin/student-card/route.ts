@@ -1,8 +1,7 @@
 import { NextResponse } from "next/server";
 import { connectDb } from "@/lib/server/db";
 import { PrivateUpload, User } from "@/lib/server/models";
-import { ensureAdmin } from "@/lib/server/admin";
-import { getAuthUser } from "@/lib/server/http";
+import { auditAdmin, requireAdmin } from "@/lib/server/admin-audit";
 import { detectImageType, hashToken } from "@/lib/server/private-card";
 import crypto from "crypto";
 
@@ -11,11 +10,9 @@ import crypto from "crypto";
 // card URLs are migrated into private storage on first admin view and the
 // public URL is cleared from the user record.
 export async function GET(request: Request) {
-  const me = await getAuthUser();
-  if (!me) return NextResponse.json({ error: "Sign in required." }, { status: 401 });
+  const { actor, error } = await requireAdmin();
+  if (error || !actor) return error;
   await connectDb();
-  const actor = await User.findById(me.id).select("role banned email").lean();
-  if (!actor || !(await ensureAdmin(actor))) return NextResponse.json({ error: "Admin access only." }, { status: 403 });
   const userId = new URL(request.url).searchParams.get("user_id") || "";
   const user = await User.findById(userId).select("studentCardUploadId studentCardUrl");
   if (!user) return NextResponse.json({ error: "Not found." }, { status: 404 });
@@ -34,5 +31,8 @@ export async function GET(request: Request) {
     } catch {}
   }
   if (!row) return NextResponse.json({ error: "No card photo stored." }, { status: 404 });
+  await auditAdmin(actor, "admin.student_card.view", {
+    targetType: "user", targetId: String(user._id), request,
+  });
   return new NextResponse(row.data, { headers: { "Content-Type": row.contentType, "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff" } });
 }
