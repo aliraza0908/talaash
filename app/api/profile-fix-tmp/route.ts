@@ -44,7 +44,7 @@ export async function POST(request: Request) {
   let videoPost = posts.find((p: any) => (p.media || []).some((m: any) => String(m.url).includes("unfhsgposwcsqleyrhp4")));
   if (!videoPost) {
     videoPost = await Post.create({ authorId: ali._id, kind: "video",
-      content: "Talaash in action — verified student profiles, opportunities, gigs with escrow, and company hiring in one platform. Built in Sahiwal for Pakistani students. Try it live: https://talaash.microx.tech",
+      body: "Talaash in action — verified student profiles, opportunities, gigs with escrow, and company hiring in one platform. Built in Sahiwal for Pakistani students. Try it live: https://talaash.microx.tech",
       media: [{ url: VIDEO, type: "video", name: "Talaash showcase" }] });
   }
   // Gig covers: posts with packages / gig kind
