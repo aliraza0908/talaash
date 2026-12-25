@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { connectDb } from "@/lib/server/db";
 import { PendingMedia, Post, PrivateUpload } from "@/lib/server/models";
 import { sendDueDigests } from "@/lib/server/retention-notify";
+import { sendDeadlineReminders } from "@/lib/server/deadline-reminders";
 
 // Orphan cleanup: unclaimed private card uploads expire by TTL; tracked
 // public media not attached to any post after 24h is listed and, when a
@@ -36,6 +37,7 @@ export async function GET(request: Request) {
   }
   // Daily email digest rides this daily cron (cron slots are limited);
   // a digest failure must not fail cleanup.
+  const deadlineReminders = await sendDeadlineReminders().catch((error) => { console.error("[cron] deadline reminders failed", error); return null; });
   const digest = await sendDueDigests().catch((error) => { console.error("[cron] digest failed", error); return null; });
-  return NextResponse.json({ ok: true, expired_cards_deleted: expiredCards.deletedCount, stale_media_checked: stale.length, cloudinary_destroyed: destroyed, digest, note: process.env.CLOUDINARY_API_SECRET ? undefined : "Set CLOUDINARY_API_KEY/SECRET to destroy orphan public media; tracking records cleaned regardless." });
+  return NextResponse.json({ ok: true, expired_cards_deleted: expiredCards.deletedCount, stale_media_checked: stale.length, cloudinary_destroyed: destroyed, digest, deadline_reminders: deadlineReminders, note: process.env.CLOUDINARY_API_SECRET ? undefined : "Set CLOUDINARY_API_KEY/SECRET to destroy orphan public media; tracking records cleaned regardless." });
 }
