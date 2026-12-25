@@ -1,3 +1,5 @@
+import { fetchWithTimeout } from "@/lib/client";
+
 // Profile type + client helper for the MongoDB API (Auth.js session cookie).
 // Field names match the serialized API contract (snake_case).
 
@@ -54,7 +56,7 @@ export type OwnProfileResult =
 /** GET /api/profile — 401 means signed out (not an error to shout about). */
 export async function fetchOwnProfile(): Promise<OwnProfileResult> {
   try {
-    const response = await fetch("/api/profile", { cache: "no-store" });
+    const response = await fetchWithTimeout("/api/profile", { cache: "no-store" });
     if (response.status === 401) return { profile: null, signedOut: true, error: null };
     const payload = await response.json().catch(() => ({}));
     if (!response.ok) {

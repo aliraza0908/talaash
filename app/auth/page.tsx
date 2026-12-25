@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { fetchWithTimeout } from "@/lib/client";
 import { useRouter } from "next/navigation";
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
@@ -45,6 +46,27 @@ export default function AuthPage() {
   const validStudent = role !== "Student" || !form.email || /\.(edu\.pk|ac\.pk)$/.test(form.email.split("@")[1] || "");
   const setField = (field: keyof AuthForm, value: string | File | null) => setForm((current) => ({ ...current, [field]: value }));
 
+  // Draft preservation: typed signup details (never passwords) survive
+  // a disconnect, refresh or accidental navigation.
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem("talaash-auth-draft");
+      if (!raw) return;
+      const draft = JSON.parse(raw) as { form?: Partial<AuthForm>; skills?: string[]; role?: Role; step?: number };
+      if (draft.form) setForm((current) => ({ ...current, ...draft.form, password: "", confirmPassword: "", photo: null }));
+      if (Array.isArray(draft.skills)) setSkills(draft.skills.slice(0, 15));
+      if (draft.role) setRole(draft.role);
+      if (draft.step && draft.step > 1) setStep(Math.min(draft.step, 3));
+    } catch { /* corrupted draft: start clean */ }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  useEffect(() => {
+    try {
+      const { password: _p, confirmPassword: _c, photo: _ph, ...safe } = form;
+      localStorage.setItem("talaash-auth-draft", JSON.stringify({ form: safe, skills, role, step }));
+    } catch { /* storage unavailable */ }
+  }, [form, skills, role, step]);
+
   // The /auth/callback route sends users back here with ?error= when an email
   // confirmation (or password reset) link is invalid or has expired.
   useEffect(() => {
@@ -74,9 +96,9 @@ export default function AuthPage() {
           else setError("Wrong email or password.");
           return;
         }
-        router.push("/feed"); router.refresh(); return;
+        const callback = new URLSearchParams(window.location.search).get("callbackUrl"); router.push(callback && callback.startsWith("/") && !callback.startsWith("//") ? callback : "/feed"); router.refresh(); return;
       }
-      const response = await fetch("/api/auth/register", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: form.name, email: form.email, password: form.password, role, institute: role === "Client" ? form.company : form.institute, degree: form.degree, semester: form.semester, city: form.city, skills, bio: form.intro, work_wanted: form.work, company_type: form.companyType, description: form.description }) });
+      const response = await fetchWithTimeout("/api/auth/register", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: form.name, email: form.email, password: form.password, role, institute: role === "Client" ? form.company : form.institute, degree: form.degree, semester: form.semester, city: form.city, skills, bio: form.intro, work_wanted: form.work, company_type: form.companyType, description: form.description }) });
       const payload = await response.json().catch(() => ({}));
       if (!response.ok) { setError(payload.error || "Account could not be created."); return; }
       setMessage(`We sent a 6-digit verification code to ${form.email}. Enter it below to activate your account.`);
@@ -88,14 +110,14 @@ export default function AuthPage() {
     const code = otpCode.trim();
     if (!/^\d{6}$/.test(code)) { setError("Enter the 6-digit code from your email."); return; }
     setOtpLoading(true);
-    const response = await fetch("/api/auth/verify-otp", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email: form.email, code }) });
+    const response = await fetchWithTimeout("/api/auth/verify-otp", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email: form.email, code }) });
     const payload = await response.json().catch(() => ({}));
     if (!response.ok) { setOtpLoading(false); setError(payload.error || "That code could not be verified."); return; }
     const login = await signIn("credentials", { email: form.email, password: form.password, redirect: false });
     setOtpLoading(false);
     if (login?.error) { setMessage("Email verified. Please log in with your password."); setOtpStep(false); setMode("login"); return; }
-    setMessage("Email verified. Welcome to Talaash.");
-    router.push("/feed"); router.refresh();
+    localStorage.removeItem("talaash-auth-draft"); setMessage("Email verified. Welcome to Talaash.");
+    const callback = new URLSearchParams(window.location.search).get("callbackUrl"); router.push(callback && callback.startsWith("/") && !callback.startsWith("//") ? callback : "/feed"); router.refresh();
   }
   function switchMode(nextMode: "signup" | "login") { setMode(nextMode); setStep(1); setError(""); setMessage(""); setCanResend(false); setOtpStep(false); setOtpCode(""); setResetStep(0); setResetCode(""); setResetPassword(""); setResetConfirm(""); }
   function startReset() { setError(""); setMessage(""); setResetEmail(form.email); setResetStep(1); }
@@ -105,7 +127,7 @@ export default function AuthPage() {
     if (!email) { setError("Enter your email first."); return; }
     setResetLoading(true);
     try {
-      const response = await fetch("/api/auth/forgot-password", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email }) });
+      const response = await fetchWithTimeout("/api/auth/forgot-password", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email }) });
       const payload = await response.json().catch(() => ({}));
       if (!response.ok) { setError(payload.error || "Reset code could not be sent. Please try again."); return; }
       setMessage(payload.message || `If an account exists for ${email}, we sent a 6-digit reset code. Enter it below with your new password.`);
@@ -120,7 +142,7 @@ export default function AuthPage() {
     if (resetPassword !== resetConfirm) { setError("Passwords do not match."); return; }
     setResetLoading(true);
     try {
-      const response = await fetch("/api/auth/reset-password", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email: resetEmail.trim(), code, newPassword: resetPassword }) });
+      const response = await fetchWithTimeout("/api/auth/reset-password", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email: resetEmail.trim(), code, newPassword: resetPassword }) });
       const payload = await response.json().catch(() => ({}));
       if (!response.ok) { setError(payload.error || "Password could not be reset. Check the code and try again."); return; }
       setResetStep(0); setResetCode(""); setResetPassword(""); setResetConfirm("");
@@ -132,7 +154,7 @@ export default function AuthPage() {
   async function resendConfirmation() {
     if (!form.email) { setError("Enter your email first."); return; }
     setResendLoading(true); setError("");
-    const response = await fetch("/api/auth/resend-otp", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email: form.email }) });
+    const response = await fetchWithTimeout("/api/auth/resend-otp", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email: form.email }) });
     const payload = await response.json().catch(() => ({}));
     setResendLoading(false);
     if (!response.ok) setError(payload.error || "Code could not be resent.");
@@ -199,6 +221,6 @@ function DetailsFields({ role, form, setField, skills, skillInput, setSkillInput
     <Field label="What work do you want?"><textarea maxLength={500} value={form.work} onChange={(event) => setField("work", event.target.value)} className={`${inputClass} min-h-24 resize-none`} placeholder="The kind of projects you want to take on" /><small className="mt-1 block text-right text-xs text-authMuted">{form.work.length}/500</small></Field>
   </>;
 }
-function OptionalFields({ form, setField }: { form: AuthForm; setField: (field: keyof AuthForm, value: string | File | null) => void }) { return <><div className="mb-5 rounded-2xl border border-dashed border-authSage bg-authSelected p-5 text-center"><UserRound className="mx-auto h-8 w-8 text-authSage" /><p className="mt-2 text-sm font-semibold text-authPlum">Add a profile photo</p><p className="mt-1 text-xs text-authMuted">Optional. You can add one later.</p><input type="file" accept="image/*" onChange={(event) => setField("photo", event.target.files?.[0] || null)} className="mt-4 block w-full text-xs text-authMuted" /></div><Field label="Short intro"><textarea maxLength={500} value={form.intro} onChange={(event) => setField("intro", event.target.value)} className={`${inputClass} min-h-36 resize-none`} placeholder="A few words about what you make and care about" /><small className="mt-1 block text-right text-xs text-authMuted">{form.intro.length}/500</small></Field></>; }
+function OptionalFields({ form, setField }: { form: AuthForm; setField: (field: keyof AuthForm, value: string | File | null) => void }) { return <><div className="mb-5 rounded-2xl border border-dashed border-authSage bg-authSelected p-5 text-center"><UserRound className="mx-auto h-8 w-8 text-authSage" /><p className="mt-2 text-sm font-semibold text-authPlum">Add a profile photo</p><p className="mt-1 text-xs text-authMuted">Optional. You can add one later.</p><input type="file" accept="image/jpeg,image/png,image/webp" onChange={(event) => setField("photo", event.target.files?.[0] || null)} className="mt-4 block w-full text-xs text-authMuted" /></div><Field label="Short intro"><textarea maxLength={500} value={form.intro} onChange={(event) => setField("intro", event.target.value)} className={`${inputClass} min-h-36 resize-none`} placeholder="A few words about what you make and care about" /><small className="mt-1 block text-right text-xs text-authMuted">{form.intro.length}/500</small></Field></>; }
 function validEmail(role: Role, email: string) { return role !== "Student" || !email || /\.(edu\.pk|ac\.pk)$/.test(email.split("@")[1] || ""); }
 function getAuthError(error: string) { if (/email not confirmed/i.test(error)) return "Your email is not confirmed yet. Please open the confirmation link in your inbox — or resend it with the button below."; if (/invalid login credentials/i.test(error)) return "Wrong password or email."; if (/user not found|email not found/i.test(error)) return "No account was found with this email."; if (/already registered|already exists/i.test(error)) return "An account with this email already exists."; return error; }

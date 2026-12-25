@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { sizedImage } from "@/lib/client";
 import Link from "next/link";
 import { ApiError, apiFetch, normalizePost, type ApiPost } from "@/lib/gigs";
 import styles from "@/components/gigs/gigs.module.css";
@@ -124,7 +125,7 @@ export default function SavedPage() {
                 <article key={id} className={styles.card}>
                   {image && (
                     // eslint-disable-next-line @next/next/no-img-element
-                    <img className={styles.cardImg} src={image} alt={item.title || "Saved item"} loading="lazy" />
+                    <img className={styles.cardImg} src={sizedImage(image, 800)} alt={item.title || "Saved item"} loading="lazy" />
                   )}
                   <div className={styles.cardBody}>
                     <div className={styles.cardTop}>
@@ -135,7 +136,7 @@ export default function SavedPage() {
                       <span className={styles.avatar}>
                         {author.avatar_url ? (
                           // eslint-disable-next-line @next/next/no-img-element
-                          <img src={author.avatar_url} alt="" style={{ width: "100%", height: "100%", objectFit: "cover", borderRadius: "inherit" }} />
+                          <img src={sizedImage(author.avatar_url, 80)} width={40} height={40} loading="lazy" alt="" style={{ width: "100%", height: "100%", objectFit: "cover", borderRadius: "inherit" }} />
                         ) : (
                           author.name.slice(0, 1) || "?"
                         )}

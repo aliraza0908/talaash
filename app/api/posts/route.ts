@@ -92,8 +92,8 @@ export async function POST(request: Request) {
         } catch {
           return NextResponse.json({ error: "One of the media links is not valid." }, { status: 400 });
         }
-        if (parsed.protocol !== "https:") {
-          return NextResponse.json({ error: "Media links must use https." }, { status: 400 });
+        if (parsed.protocol !== "https:" || parsed.hostname !== "res.cloudinary.com") {
+          return NextResponse.json({ error: "Media must be uploaded through Talaash." }, { status: 400 });
         }
         const mediaInvalid =
           textError("Media link", url, LIMITS.mediaUrl) ||

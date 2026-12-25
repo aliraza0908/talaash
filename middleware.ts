@@ -29,7 +29,9 @@ export function middleware(request: NextRequest) {
     );
 
   if (!hasSessionCookie) {
-    return NextResponse.redirect(new URL("/auth", request.url));
+    const login = new URL("/auth", request.url);
+    login.searchParams.set("callbackUrl", request.nextUrl.pathname + request.nextUrl.search);
+    return NextResponse.redirect(login);
   }
   return NextResponse.next();
 }

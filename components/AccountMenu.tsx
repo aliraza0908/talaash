@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { fetchWithTimeout, sizedImage } from "@/lib/client";
 import { Bookmark, ChevronDown, LoaderCircle, MessageCircle, Settings, ShieldCheck } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { signOut } from "next-auth/react";
@@ -54,9 +55,9 @@ export default function AccountMenu({
     } catch {
       // Fallback: manual CSRF + signout POST, then hard-navigate.
       try {
-        const csrfResponse = await fetch("/api/auth/csrf", { cache: "no-store" });
+        const csrfResponse = await fetchWithTimeout("/api/auth/csrf", { cache: "no-store" });
         const csrf = (await csrfResponse.json().catch(() => ({}))) as { csrfToken?: string };
-        const response = await fetch("/api/auth/signout", {
+        const response = await fetchWithTimeout("/api/auth/signout", {
           method: "POST",
           headers: { "Content-Type": "application/x-www-form-urlencoded" },
           body: new URLSearchParams({
@@ -97,7 +98,7 @@ export default function AccountMenu({
         <span className="flex h-9 w-9 items-center justify-center overflow-hidden rounded-full bg-emerald-100 text-xs font-bold text-emerald-800">
           {profile?.avatar_url ? (
             // eslint-disable-next-line @next/next/no-img-element
-            <img src={profile.avatar_url} alt="" className="h-full w-full object-cover" />
+            <img src={sizedImage(profile.avatar_url, 80)} width={40} height={40} loading="lazy" alt="" className="h-full w-full object-cover" />
           ) : loading ? (
             <LoaderCircle className="h-4 w-4 animate-spin" />
           ) : (

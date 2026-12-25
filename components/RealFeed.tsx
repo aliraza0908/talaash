@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { sizedImage, validateUploadFile } from "@/lib/client";
 import { ChangeEvent, FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import {
@@ -529,7 +530,7 @@ function ProfileCard({ profile, signedOut }: { profile: ProfileRow | null; signe
         <div className="-mt-9 flex h-[72px] w-[72px] items-center justify-center overflow-hidden rounded-2xl border-4 border-white bg-primarySoft text-2xl font-bold text-primary shadow-sm">
           {profile?.avatar_url ? (
             // eslint-disable-next-line @next/next/no-img-element
-            <img src={profile.avatar_url} alt="" className="h-full w-full object-cover" />
+            <img src={sizedImage(profile.avatar_url, 96)} width={48} height={48} loading="lazy" alt="" className="h-full w-full object-cover" />
           ) : (
             profile?.name?.slice(0, 1) || "?"
           )}
@@ -835,7 +836,7 @@ function PostCard({
               <video key={media.url} src={media.url} controls className="max-h-96 w-full bg-slate-900 object-contain" />
             ) : (
               // eslint-disable-next-line @next/next/no-img-element
-              <img key={media.url} src={media.url} alt={media.name || "Post media"} className="max-h-96 w-full object-cover" />
+              <img key={media.url} src={sizedImage(media.url, 900)} loading="lazy" alt={media.name || "Post media"} className="max-h-96 w-full object-cover" />
             )
           )}
         </div>
@@ -932,7 +933,7 @@ function Avatar({ author }: { author: Author | ProfileRow | null | undefined }) 
     <div className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-emerald-100 text-sm font-bold text-emerald-800">
       {author?.avatar_url ? (
         // eslint-disable-next-line @next/next/no-img-element
-        <img src={author.avatar_url} alt="" className="h-full w-full object-cover" />
+        <img src={sizedImage(author.avatar_url, 80)} width={40} height={40} loading="lazy" alt="" className="h-full w-full object-cover" />
       ) : (
         author?.name?.slice(0, 1) || "?"
       )}
@@ -960,11 +961,30 @@ function PostComposer({
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
 
-  function chooseFiles(event: ChangeEvent<HTMLInputElement>) {
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem("talaash-composer-draft");
+      if (!raw) return;
+      const draft = JSON.parse(raw) as { title?: string; body?: string; price?: string; postType?: PostType };
+      if (draft.title) setTitle(draft.title.slice(0, 120));
+      if (draft.body) setBody(draft.body.slice(0, 3000));
+      if (draft.price) setPrice(draft.price);
+      if (draft.postType) setPostType(draft.postType);
+    } catch { /* corrupted draft */ }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  useEffect(() => {
+    try {
+      if (title || body || price) localStorage.setItem("talaash-composer-draft", JSON.stringify({ title, body, price, postType }));
+    } catch { /* storage unavailable */ }
+  }, [title, body, price, postType]);
+
+  async function chooseFiles(event: ChangeEvent<HTMLInputElement>) {
     const selected = Array.from(event.target.files || []);
-    if (selected.some((file) => file.size > 50 * 1024 * 1024)) {
-      setError("Each photo or video must be 50 MB or smaller.");
-      return;
+    if (selected.length > 10) { setError("Add at most 10 photos or videos."); return; }
+    for (const file of selected) {
+      const invalid = await validateUploadFile(file, "media");
+      if (invalid) { setError(invalid); return; }
     }
     setError("");
     setFiles(selected);
@@ -1017,6 +1037,7 @@ function PostComposer({
             verified: user.verified,
           };
         }
+        localStorage.removeItem("talaash-composer-draft");
         onCreated(created);
       } else {
         setError("Your post was published, but the response was incomplete. Reload the feed to see it.");
@@ -1100,7 +1121,7 @@ function PostComposer({
         <p className="mt-1 text-right text-xs text-slate-400">{body.length}/3000</p>
         <label className="mt-4 flex cursor-pointer items-center justify-center gap-2 rounded-xl border border-dashed border-emerald-300 bg-emerald-50 p-4 text-sm font-bold text-emerald-800">
           <Upload className="h-4 w-4" /> Add photos or videos
-          <input type="file" multiple accept="image/*,video/*" onChange={chooseFiles} className="hidden" />
+          <input type="file" multiple accept="image/jpeg,image/png,image/webp,video/mp4,video/webm,video/quicktime" onChange={(event) => void chooseFiles(event)} className="hidden" />
         </label>
         {files.length > 0 && (
           <div className="mt-3 flex flex-wrap gap-2">

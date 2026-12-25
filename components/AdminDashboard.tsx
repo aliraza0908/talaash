@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { fetchWithTimeout } from "@/lib/client";
 import Link from "next/link";
 import {
   BadgeCheck,
@@ -62,7 +63,7 @@ export default function AdminDashboard() {
     setState("loading");
     setError("");
     try {
-      const response = await fetch("/api/admin", { cache: "no-store" });
+      const response = await fetchWithTimeout("/api/admin", { cache: "no-store" });
       if (response.status === 401 || response.status === 403) {
         setState("restricted");
         return;
@@ -101,7 +102,7 @@ export default function AdminDashboard() {
     setBusyUserId(user.id);
     setError("");
     try {
-      const response = await fetch("/api/admin", {
+      const response = await fetchWithTimeout("/api/admin", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ user_id: user.id, ...patch }),

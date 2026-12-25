@@ -78,8 +78,9 @@ export async function PATCH(request: Request) {
       const invalid = nameError(String(patch.name || ""));
       if (invalid) return NextResponse.json({ error: invalid }, { status: 400 });
     }
-    if (typeof patch.avatarUrl === "string" && !patch.avatarUrl.startsWith("https://")) {
-      return NextResponse.json({ error: "Profile picture link must use https." }, { status: 400 });
+    if (typeof patch.avatarUrl === "string" && patch.avatarUrl &&
+        !patch.avatarUrl.startsWith("https://res.cloudinary.com/")) {
+      return NextResponse.json({ error: "Profile picture must be uploaded through Talaash." }, { status: 400 });
     }
     const formatInvalid =
       instituteError(String(patch.institute || "")) ||

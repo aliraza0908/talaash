@@ -1,6 +1,7 @@
 "use client";
 
 import { FormEvent, useEffect, useRef, useState } from "react";
+import { fetchWithTimeout, sizedImage, validateUploadFile } from "@/lib/client";
 import { BriefcaseBusiness, Camera, FileText, LoaderCircle, MessageCircle, Save, UserPlus } from "lucide-react";
 import { uploadToCloudinary } from "@/lib/cloudinary";
 import type { ProfileRow } from "@/lib/profile";
@@ -27,7 +28,7 @@ export default function ProfilePage() {
   useEffect(() => {
     async function load() {
       const viewedId = new URLSearchParams(window.location.search).get("user");
-      const meResponse = await fetch("/api/profile");
+      const meResponse = await fetchWithTimeout("/api/profile");
       if (!meResponse.ok) { setLoading(false); return; }
       const me = (await meResponse.json()).profile as ProfileRow;
       setOwnUserId(me.id);
@@ -35,12 +36,12 @@ export default function ProfilePage() {
       setProfileId(targetId);
       if (targetId === me.id) setProfile(me);
       else {
-        const response = await fetch(`/api/profile?user=${targetId}`);
+        const response = await fetchWithTimeout(`/api/profile?user=${targetId}`);
         const payload = await response.json().catch(() => ({}));
         if (response.ok) setProfile(payload.profile as ProfileRow);
         else setError(payload.error || "Profile could not be loaded.");
       }
-      const postsResponse = await fetch(`/api/posts?author=${targetId}`);
+      const postsResponse = await fetchWithTimeout(`/api/posts?author=${targetId}`);
       const postsPayload = await postsResponse.json().catch(() => ({}));
       if (postsResponse.ok) setItems((postsPayload.posts || []).map((post: Record<string, unknown>) => ({ id: String(post._id), post_type: String(post.postType), title: (post.title as string) || null, body: String(post.body || ""), price: (post.price as number) ?? null, created_at: String(post.createdAt) })));
       else setError(postsPayload.error || "Posts could not be loaded.");
@@ -49,12 +50,27 @@ export default function ProfilePage() {
     void load();
   }, []);
 
+  useEffect(() => {
+    if (!profile || !isOwn) return;
+    try {
+      const raw = localStorage.getItem("talaash-profile-draft");
+      if (!raw) return;
+      const draft = JSON.parse(raw) as Record<string, string>;
+      for (const [key, value] of Object.entries(draft)) {
+        const field = document.querySelector<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>(`[name="${key}"]`);
+        if (field && typeof value === "string" && field.value !== value) field.value = value;
+      }
+      if (Object.keys(draft).length) setNotice("Unsaved changes restored from this device.");
+    } catch { /* corrupted draft */ }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [profile?.id]);
+
   if (loading) return <State text="Loading your profile..." />;
   if (!ownUserId) return <State text="Sign in to see your profile." />;
 
   async function connect() {
     if (!ownUserId || !profileId || ownUserId === profileId) return;
-    const response = await fetch("/api/connections", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ receiver_id: profileId }) });
+    const response = await fetchWithTimeout("/api/connections", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ receiver_id: profileId }) });
     const payload = await response.json().catch(() => ({}));
     if (!response.ok) setError(payload.error || "Connection request failed.");
     else setConnectionStatus("pending");
@@ -78,21 +94,21 @@ export default function ProfilePage() {
     };
     if (!patch.name) { setError("Your name cannot be empty."); return; }
     setSaving(true); setError(""); setNotice("");
-    const response = await fetch("/api/profile", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(patch) });
+    const response = await fetchWithTimeout("/api/profile", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(patch) });
     const payload = await response.json().catch(() => ({}));
     setSaving(false);
     if (!response.ok) setError(`Profile could not be saved: ${payload.error || "unknown error"}`);
-    else { setProfile(payload.profile as ProfileRow); setNotice("Profile saved."); }
+    else { localStorage.removeItem("talaash-profile-draft"); setProfile(payload.profile as ProfileRow); setNotice("Profile saved."); }
   }
 
   async function uploadAvatar(file: File) {
     if (!ownUserId) return;
-    if (!file.type.startsWith("image/")) { setError("Please choose an image file for your profile picture."); return; }
-    if (file.size > 5 * 1024 * 1024) { setError("Profile picture must be 5 MB or smaller."); return; }
+    const invalid = await validateUploadFile(file, "image");
+    if (invalid) { setError(invalid); return; }
     setUploading(true); setError(""); setNotice("");
     try {
       const photo = await uploadToCloudinary(file);
-      const response = await fetch("/api/profile", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ avatar_url: photo }) });
+      const response = await fetchWithTimeout("/api/profile", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ avatar_url: photo }) });
       const payload = await response.json().catch(() => ({}));
       if (!response.ok) setError(`Picture uploaded but could not be saved to your profile: ${payload.error || "unknown error"}`);
       else { setProfile(payload.profile as ProfileRow); setNotice("Profile picture updated."); }
@@ -104,9 +120,9 @@ export default function ProfilePage() {
   return <AppShell active="Profile"><main className="min-h-screen px-5 py-10 pb-28 text-[#29282d] sm:px-8"><div className="mx-auto max-w-3xl">
     <section className="rounded-2xl bg-[#302b36] p-7 text-white shadow-sm"><div className="flex items-start justify-between gap-4"><div className="flex items-center gap-5">
       <div className="relative shrink-0">
-        <div className="flex h-24 w-24 items-center justify-center overflow-hidden rounded-2xl bg-[#4b4054] text-3xl font-bold text-[#d6cba3]">{profile?.avatar_url ? <img src={profile.avatar_url} alt="Profile picture" className="h-full w-full object-cover" /> : profile?.name?.slice(0, 1) || "?"}</div>
+        <div className="flex h-24 w-24 items-center justify-center overflow-hidden rounded-2xl bg-[#4b4054] text-3xl font-bold text-[#d6cba3]">{profile?.avatar_url ? <img src={sizedImage(profile.avatar_url, 192)} width={96} height={96} loading="lazy" alt="Profile picture" className="h-full w-full object-cover" /> : profile?.name?.slice(0, 1) || "?"}</div>
         {isOwn && <button type="button" aria-label="Change profile picture" disabled={uploading} onClick={() => fileRef.current?.click()} className="absolute -bottom-2 -right-2 flex h-9 w-9 items-center justify-center rounded-full bg-[#d6cba3] text-[#302b36] shadow transition hover:scale-105 disabled:opacity-60">{uploading ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Camera className="h-4 w-4" />}</button>}
-        <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={(event) => { const file = event.target.files?.[0]; if (file) void uploadAvatar(file); event.target.value = ""; }} />
+        <input ref={fileRef} type="file" accept="image/jpeg,image/png,image/webp" className="hidden" onChange={(event) => { const file = event.target.files?.[0]; if (file) void uploadAvatar(file); event.target.value = ""; }} />
       </div>
       <div><h1 className="text-4xl font-normal">{profile?.name || "Your profile"}</h1><p className="mt-2 text-sm text-[#c5bfca]">{profile?.role || "Member"}{profile?.institute ? ` · ${profile.institute}` : ""}{profile?.city ? ` · ${profile.city}` : ""}</p>{profile?.bio && <p className="mt-3 max-w-md text-sm leading-6 text-[#e6e0ea]">{profile.bio}</p>}{profile?.skills && profile.skills.length > 0 && <div className="mt-3 flex flex-wrap gap-2">{profile.skills.map((skill) => <span key={skill} className="rounded-full bg-white/10 px-3 py-1 text-xs font-semibold">{skill}</span>)}</div>}</div>
     </div>{!isOwn && profileId && <div className="flex shrink-0 gap-2"><button onClick={() => void connect()} disabled={connectionStatus !== null} className="rounded-lg bg-[#d6cba3] px-3 py-2 text-xs font-bold text-[#302b36] disabled:opacity-60"><UserPlus className="mr-1 inline h-3.5 w-3.5" />{connectionStatus || "Connect"}</button><a href={`/messages?user=${profileId}`} className="rounded-lg bg-white/10 px-3 py-2 text-xs font-bold text-white"><MessageCircle className="mr-1 inline h-3.5 w-3.5" />Message</a></div>}</div></section>
@@ -114,7 +130,7 @@ export default function ProfilePage() {
     {error && <p className="mt-5 rounded-xl border border-red-200 bg-red-50 p-4 text-sm font-semibold text-red-700">{error}</p>}
     {notice && <p className="mt-5 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm font-semibold text-emerald-800">{notice}</p>}
 
-    {isOwn && profile && <form onSubmit={saveProfile} className="mt-6 rounded-2xl border border-[#deddd8] bg-white p-6 shadow-sm">
+    {isOwn && profile && <form onSubmit={saveProfile} onChange={(event) => { try { const data = new FormData(event.currentTarget); localStorage.setItem("talaash-profile-draft", JSON.stringify(Object.fromEntries(data.entries()))); } catch { /* ignore */ } }} className="mt-6 rounded-2xl border border-[#deddd8] bg-white p-6 shadow-sm">
       <h2 className="font-display text-xl font-bold">Edit your profile</h2>
       <p className="mt-1 text-sm text-[#77747b]">This is what people see when they find you on Talaash.</p>
       <div className="mt-5 grid gap-4 sm:grid-cols-2">

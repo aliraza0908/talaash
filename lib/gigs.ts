@@ -1,3 +1,5 @@
+import { fetchWithTimeout } from "@/lib/client";
+
 // API client helpers + shared types for posts/gigs (MongoDB API, same-origin,
 // Auth.js session cookie). Normalizers accept the serialized contract shape
 // and, defensively, raw Mongoose shapes (authorId/postType/avatarUrl/_id).
@@ -56,7 +58,7 @@ export async function apiFetch<T = Record<string, unknown>>(
 ): Promise<T> {
   let response: Response;
   try {
-    response = await fetch(path, {
+    response = await fetchWithTimeout(path, {
       cache: "no-store",
       ...init,
       headers: { "Content-Type": "application/json", ...(init?.headers || {}) },

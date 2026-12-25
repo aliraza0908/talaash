@@ -1,0 +1,82 @@
+// Client robustness helpers: request timeouts, sized Cloudinary images,
+// and upload validation. Used across the app so a dropped connection or
+// a slow/huge image never leaves a page hanging.
+
+/** fetch with a hard timeout; GETs retry once on network failure. */
+export async function fetchWithTimeout(
+  input: string,
+  init: RequestInit = {},
+  timeoutMs = 15000,
+): Promise<Response> {
+  const method = (init.method || "GET").toUpperCase();
+  const attempts = method === "GET" ? 2 : 1;
+  let lastError: unknown;
+  for (let attempt = 0; attempt < attempts; attempt++) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      return await fetch(input, { ...init, signal: controller.signal });
+    } catch (error) {
+      lastError = error;
+      if (attempt === attempts - 1) break;
+      await new Promise((resolve) => setTimeout(resolve, 800));
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  if (lastError instanceof DOMException && lastError.name === "AbortError") {
+    throw new Error("The request timed out. Check your connection and try again.");
+  }
+  throw new Error("No connection. Check your internet and try again.");
+}
+
+/**
+ * Ask Cloudinary for a sized, auto-format, auto-quality version instead
+ * of the full original — the main reason avatars/post images felt slow.
+ * Non-Cloudinary URLs pass through unchanged.
+ */
+export function sizedImage(url: string | null | undefined, width: number): string {
+  if (!url) return "";
+  const marker = "/image/upload/";
+  const index = url.indexOf(marker);
+  if (!url.includes("res.cloudinary.com") || index === -1) return url;
+  const rest = url.slice(index + marker.length);
+  if (/^(f_auto|q_auto|w_\d+)/.test(rest)) return url;
+  return `${url.slice(0, index + marker.length)}f_auto,q_auto,w_${width},c_limit/${rest}`;
+}
+
+export const IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp"];
+export const VIDEO_TYPES = ["video/mp4", "video/webm", "video/quicktime"];
+export const IMAGE_MAX_BYTES = 5 * 1024 * 1024;
+export const VIDEO_MAX_BYTES = 50 * 1024 * 1024;
+
+/**
+ * Validate an upload before it leaves the device: supported format,
+ * size limit, and (for images) that the file actually decodes, so a
+ * corrupted file fails here with a clear message, not after upload.
+ */
+export async function validateUploadFile(
+  file: File,
+  kind: "image" | "media" = "media",
+): Promise<string | null> {
+  const isImage = IMAGE_TYPES.includes(file.type);
+  const isVideo = VIDEO_TYPES.includes(file.type);
+  if (kind === "image" && !isImage) {
+    return "Please choose a JPG, PNG or WebP image.";
+  }
+  if (kind === "media" && !isImage && !isVideo) {
+    return "Only JPG, PNG or WebP photos and MP4/WebM videos are supported.";
+  }
+  if (isImage && file.size > IMAGE_MAX_BYTES) return "Each photo must be 5 MB or smaller.";
+  if (isVideo && file.size > VIDEO_MAX_BYTES) return "Each video must be 50 MB or smaller.";
+  if (file.size === 0) return "That file is empty or corrupted. Please choose another.";
+  if (isImage) {
+    try {
+      const bitmap = await createImageBitmap(file);
+      bitmap.close();
+    } catch {
+      return "That image looks corrupted and could not be opened. Please choose another.";
+    }
+  }
+  return null;
+}
