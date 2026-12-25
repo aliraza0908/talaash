@@ -57,10 +57,18 @@ export const VIDEO_MAX_BYTES = 50 * 1024 * 1024;
  */
 export async function validateUploadFile(
   file: File,
-  kind: "image" | "media" = "media",
+  kind: "image" | "media" | "attachment" = "media",
 ): Promise<string | null> {
   const isImage = IMAGE_TYPES.includes(file.type);
   const isVideo = VIDEO_TYPES.includes(file.type);
+  const isPdf = file.type === "application/pdf";
+  if (kind === "attachment") {
+    if (!isImage && !isPdf) return "Only PDF files and JPG, PNG or WebP photos can be attached.";
+    if (isPdf && file.size > 10 * 1024 * 1024) return "PDF files must be 10 MB or smaller.";
+    if (isImage && file.size > IMAGE_MAX_BYTES) return "Each photo must be 5 MB or smaller.";
+    if (file.size === 0) return "That file is empty or corrupted. Please choose another.";
+    return null;
+  }
   if (kind === "image" && !isImage) {
     return "Please choose a JPG, PNG or WebP image.";
   }

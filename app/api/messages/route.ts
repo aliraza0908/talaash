@@ -35,7 +35,7 @@ export async function GET() {
           other: serializeCommentAuthor(other),
           last_message: last
             ? {
-                body: last.body,
+                body: last.body || (last.attachmentName ? `Attachment: ${last.attachmentName}` : "Attachment"),
                 created_at: toIso(last.createdAt),
                 sender_id: String(last.senderId),
               }
@@ -59,8 +59,35 @@ export async function POST(request: Request) {
     if (!me) return unauthorized();
     const body = await readJson(request);
     const text = String(body.body || "").trim();
-    if (!text) return NextResponse.json({ error: "Write a message first." }, { status: 400 });
-    const invalid = textError("Message", text, LIMITS.message);
+    const rawAttachment =
+      body.attachment && typeof body.attachment === "object" ? body.attachment : null;
+    let attachment: { url: string; name: string; type: "image" | "pdf"; size: number } | null = null;
+    if (rawAttachment) {
+      const url = String(rawAttachment.url || "");
+      const name = String(rawAttachment.name || "").trim().slice(0, 160);
+      const type = rawAttachment.type === "pdf" ? "pdf" : rawAttachment.type === "image" ? "image" : null;
+      const size = Number(rawAttachment.size || 0);
+      let hostOk = false;
+      try {
+        const parsed = new URL(url);
+        hostOk = parsed.protocol === "https:" && parsed.hostname === "res.cloudinary.com";
+      } catch {
+        hostOk = false;
+      }
+      if (!hostOk || !type || !name) {
+        return NextResponse.json({ error: "That attachment could not be verified. Please attach it again." }, { status: 400 });
+      }
+      const maxBytes = type === "pdf" ? 10 * 1024 * 1024 : 5 * 1024 * 1024;
+      if (!Number.isFinite(size) || size <= 0 || size > maxBytes) {
+        return NextResponse.json(
+          { error: type === "pdf" ? "PDF files must be 10 MB or smaller." : "Photos must be 5 MB or smaller." },
+          { status: 400 },
+        );
+      }
+      attachment = { url, name, type, size };
+    }
+    if (!text && !attachment) return NextResponse.json({ error: "Write a message first." }, { status: 400 });
+    const invalid = text ? textError("Message", text, LIMITS.message) : null;
     if (invalid) return NextResponse.json({ error: invalid }, { status: 400 });
 
     await connectDb();
@@ -105,6 +132,7 @@ export async function POST(request: Request) {
 
     const duplicate = await Message.findOne({
       conversationId: conversation._id, senderId: me.id, body: text,
+      attachmentUrl: attachment?.url || null,
       createdAt: { $gte: new Date(Date.now() - 10000) },
     }).sort({ createdAt: -1 }).lean();
     if (duplicate) {
@@ -117,6 +145,10 @@ export async function POST(request: Request) {
       conversationId: conversation._id,
       senderId: me.id,
       body: text,
+      attachmentUrl: attachment?.url || null,
+      attachmentName: attachment?.name || null,
+      attachmentType: attachment?.type || null,
+      attachmentSize: attachment?.size || null,
     });
     conversation.lastMessageAt = new Date();
     await conversation.save();

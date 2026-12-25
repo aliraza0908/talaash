@@ -88,6 +88,10 @@ export function serializeMessage(message: AnyDoc) {
     conversation_id: String(message.conversationId),
     sender_id: String(message.senderId),
     body: message.body || "",
+    attachment_url: message.attachmentUrl || null,
+    attachment_name: message.attachmentName || null,
+    attachment_type: message.attachmentType || null,
+    attachment_size: message.attachmentSize ?? null,
     created_at: iso(message.createdAt),
   };
 }

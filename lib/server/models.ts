@@ -58,7 +58,11 @@ const conversationSchema = new Schema({
 const messageSchema = new Schema({
   conversationId: { type: Schema.Types.ObjectId, ref: "Conversation", required: true, index: true },
   senderId: { type: Schema.Types.ObjectId, ref: "User", required: true },
-  body: { type: String, required: true, maxlength: LIMITS.message },
+  body: { type: String, default: "", maxlength: LIMITS.message },
+  attachmentUrl: { type: String, default: null, maxlength: 500 },
+  attachmentName: { type: String, default: null, maxlength: 160 },
+  attachmentType: { type: String, enum: ["image", "pdf", null], default: null },
+  attachmentSize: { type: Number, default: null, min: 0, max: 10485760 },
   readAt: Date,
 }, { timestamps: true });
 

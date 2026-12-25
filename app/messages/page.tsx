@@ -3,7 +3,9 @@
 import { FormEvent, KeyboardEvent, useCallback, useEffect, useRef, useState } from "react";
 import { sizedImage } from "@/lib/client";
 import Link from "next/link";
-import { ArrowLeft, LoaderCircle, MessageCircle, Send, UserRound } from "lucide-react";
+import { ArrowLeft, Download, FileText, LoaderCircle, MessageCircle, Paperclip, Send, UserRound, X } from "lucide-react";
+import { downloadPdfAttachment, uploadAttachmentToCloudinary } from "@/lib/cloudinary";
+import { validateUploadFile } from "@/lib/client";
 import { ApiError, apiFetch, normalizePerson, timeAgo, type Person } from "@/lib/gigs";
 import { fetchOwnProfile, normalizeProfile } from "@/lib/profile";
 import AppShell from "@/components/AppShell";
@@ -15,7 +17,23 @@ type Conversation = {
   unread: number;
   updated_at: string;
 };
-type Message = { id: string; sender_id: string; body: string; created_at: string };
+type Message = {
+  id: string;
+  sender_id: string;
+  body: string;
+  created_at: string;
+  attachment_url?: string | null;
+  attachment_name?: string | null;
+  attachment_type?: "image" | "pdf" | null;
+  attachment_size?: number | null;
+};
+
+function formatBytes(size?: number | null) {
+  if (!size) return "";
+  if (size < 1024) return `${size} B`;
+  if (size < 1024 * 1024) return `${Math.round(size / 1024)} KB`;
+  return `${(size / (1024 * 1024)).toFixed(1)} MB`;
+}
 
 function normalizeConversation(raw: unknown): Conversation | null {
   const r = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
@@ -48,6 +66,10 @@ function normalizeMessage(raw: unknown): Message | null {
             (sender as Record<string, unknown> | null)?._id ??
             ""),
     body: String(r.body ?? ""),
+    attachment_url: typeof r.attachment_url === "string" ? r.attachment_url : null,
+    attachment_name: typeof r.attachment_name === "string" ? r.attachment_name : null,
+    attachment_type: r.attachment_type === "pdf" || r.attachment_type === "image" ? r.attachment_type : null,
+    attachment_size: typeof r.attachment_size === "number" ? r.attachment_size : null,
     created_at: String(r.created_at ?? r.createdAt ?? ""),
   };
 }
@@ -66,7 +88,11 @@ export default function MessagesPage() {
   const [sending, setSending] = useState(false);
   const selectedRef = useRef<string | null>(null);
   selectedRef.current = selectedId;
-  const messagesEndRef = useRef<HTMLDivElement>(null);
+  const threadRef = useRef<HTMLDivElement>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [pendingFile, setPendingFile] = useState<File | null>(null);
+  const nearBottomRef = useRef(true);
+  const firstLoadRef = useRef(true);
 
   const refreshConversations = useCallback(async (quiet = false) => {
     try {
@@ -199,12 +225,23 @@ export default function MessagesPage() {
   }, [userId, refreshConversations, loadThread]);
 
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
-  }, [messages.length, selectedId]);
+    firstLoadRef.current = true;
+    nearBottomRef.current = true;
+  }, [selectedId]);
+
+  useEffect(() => {
+    const el = threadRef.current;
+    if (!el || messages.length === 0) return;
+    const last = messages[messages.length - 1];
+    if (firstLoadRef.current || nearBottomRef.current || last?.sender_id === userId) {
+      el.scrollTo({ top: el.scrollHeight, behavior: firstLoadRef.current ? "auto" : "smooth" });
+      firstLoadRef.current = false;
+    }
+  }, [messages, userId]);
 
   async function sendMessage(event?: FormEvent | KeyboardEvent) {
     event?.preventDefault();
-    if (!userId || !draft.trim() || sending) return;
+    if (!userId || (!draft.trim() && !pendingFile) || sending) return;
     if (!selectedId && !target) {
       setError("Choose a person before sending a message.");
       return;
@@ -212,6 +249,16 @@ export default function MessagesPage() {
     setSending(true);
     const body = draft.trim();
     try {
+      let attachment: { url: string; name: string; type: "image" | "pdf"; size: number } | null = null;
+      if (pendingFile) {
+        const url = await uploadAttachmentToCloudinary(pendingFile);
+        attachment = {
+          url,
+          name: pendingFile.name.slice(0, 160),
+          type: pendingFile.type === "application/pdf" ? "pdf" : "image",
+          size: pendingFile.size,
+        };
+      }
       const payload = await apiFetch<{
         message?: unknown;
         conversation?: { id?: string; _id?: string };
@@ -219,10 +266,14 @@ export default function MessagesPage() {
       }>("/api/messages", {
         method: "POST",
         body: JSON.stringify(
-          selectedId ? { conversation_id: selectedId, body } : { receiver_id: target?.id, body }
+          selectedId
+            ? { conversation_id: selectedId, body, attachment }
+            : { receiver_id: target?.id, body, attachment }
         ),
       });
       setDraft("");
+      setPendingFile(null);
+      if (fileRef.current) fileRef.current.value = "";
       setError("");
       const created = payload.message ? normalizeMessage(payload.message) : null;
       const newConversationId =
@@ -280,10 +331,10 @@ export default function MessagesPage() {
 
   return (
     <AppShell active="Messages">
-      <main className="min-h-screen px-5 py-10 pb-28 text-[#29282d] sm:px-8">
-        <div className="mx-auto grid max-w-6xl gap-5 lg:grid-cols-[280px_1fr]">
+      <main className="flex h-[calc(100dvh-140px)] flex-col px-3 py-3 pb-[76px] text-[#29282d] sm:px-8 sm:py-5 sm:pb-5">
+        <div className="mx-auto grid min-h-0 w-full max-w-6xl flex-1 gap-5 lg:grid-cols-[280px_1fr]">
           <aside
-            className={`overflow-hidden rounded-2xl border border-[#deddd8] bg-white shadow-sm ${
+            className={`min-h-0 overflow-y-auto overscroll-contain rounded-2xl border border-[#deddd8] bg-white shadow-sm ${
               showThread ? "hidden lg:block" : "block"
             }`}
           >
@@ -341,8 +392,8 @@ export default function MessagesPage() {
             )}
           </aside>
           <section
-            className={`flex min-h-[620px] flex-col overflow-hidden rounded-2xl border border-[#deddd8] bg-white shadow-sm ${
-              showThread ? "block" : "hidden lg:flex"
+            className={`flex min-h-0 flex-col overflow-hidden rounded-2xl border border-[#deddd8] bg-white shadow-sm ${
+              showThread ? "flex" : "hidden lg:flex"
             }`}
           >
             <div className="flex items-center gap-3 border-b border-[#ebe9e2] p-5">
@@ -378,7 +429,14 @@ export default function MessagesPage() {
                 )}
               </p>
             )}
-            <div className="flex-1 space-y-3 overflow-auto p-5">
+            <div
+              ref={threadRef}
+              onScroll={(event) => {
+                const el = event.currentTarget;
+                nearBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 120;
+              }}
+              className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain p-4 sm:p-5"
+            >
               {threadLoading ? (
                 <p className="flex items-center gap-2 text-sm text-[#77747b]">
                   <LoaderCircle className="h-4 w-4 animate-spin" /> Loading messages...
@@ -413,7 +471,36 @@ export default function MessagesPage() {
                           : "rounded-bl-sm bg-[#f0f0eb] text-[#625f69]"
                       }`}
                     >
-                      <p className="whitespace-pre-wrap">{message.body}</p>
+                      {message.attachment_url && message.attachment_type === "image" && (
+                        <a href={message.attachment_url} target="_blank" rel="noreferrer" className="mb-2 block">
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img src={sizedImage(message.attachment_url, 640)} alt={message.attachment_name || "Photo"} loading="lazy" className="max-h-64 w-full rounded-xl object-contain" />
+                        </a>
+                      )}
+                      {message.attachment_url && message.attachment_type === "pdf" && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            void downloadPdfAttachment(
+                              message.attachment_url as string,
+                              message.attachment_name || "document.pdf",
+                            ).catch((err) =>
+                              setError(err instanceof Error ? err.message : "Download failed."),
+                            );
+                          }}
+                          className={`mb-2 flex items-center gap-3 rounded-xl p-3 ${
+                            message.sender_id === userId ? "bg-white/15" : "bg-white"
+                          }`}
+                        >
+                          <FileText className="h-8 w-8 shrink-0" />
+                          <span className="min-w-0 flex-1">
+                            <span className="block truncate text-sm font-bold">{message.attachment_name || "Document.pdf"}</span>
+                            <span className="block text-[11px] opacity-80">PDF{message.attachment_size ? ` · ${formatBytes(message.attachment_size)}` : ""} · Tap to download</span>
+                          </span>
+                          <Download className="h-4 w-4 shrink-0" />
+                        </button>
+                      )}
+                      {message.body && <p className="whitespace-pre-wrap break-words">{message.body}</p>}
                       {message.created_at && (
                         <small
                           className={`mt-1 block text-[10px] ${
@@ -427,10 +514,48 @@ export default function MessagesPage() {
                   </div>
                 ))
               )}
-              <div ref={messagesEndRef} />
             </div>
             {showThread && (
-              <form onSubmit={sendMessage} className="flex gap-2 border-t border-[#ebe9e2] p-4">
+              <form onSubmit={sendMessage} className="border-t border-[#ebe9e2] p-3 sm:p-4">
+                {pendingFile && (
+                  <div className="mb-2 flex items-center gap-2 rounded-xl bg-[#f0f1e8] px-3 py-2 text-sm">
+                    <FileText className="h-4 w-4 shrink-0 text-[#756548]" />
+                    <span className="min-w-0 flex-1 truncate font-semibold">{pendingFile.name}</span>
+                    <span className="text-xs text-[#8b8890]">{formatBytes(pendingFile.size)}</span>
+                    <button
+                      type="button"
+                      aria-label="Remove attachment"
+                      onClick={() => { setPendingFile(null); if (fileRef.current) fileRef.current.value = ""; }}
+                      className="rounded-full p-1 hover:bg-white"
+                    >
+                      <X className="h-4 w-4" />
+                    </button>
+                  </div>
+                )}
+                <div className="flex gap-2">
+                <input
+                  ref={fileRef}
+                  type="file"
+                  accept="application/pdf,image/jpeg,image/png,image/webp"
+                  className="hidden"
+                  aria-label="Attach a PDF or photo"
+                  onChange={async (event) => {
+                    const file = event.target.files?.[0];
+                    if (!file) return;
+                    const invalid = await validateUploadFile(file, "attachment");
+                    if (invalid) { setError(invalid); event.target.value = ""; return; }
+                    setError("");
+                    setPendingFile(file);
+                  }}
+                />
+                <button
+                  type="button"
+                  aria-label="Attach PDF or photo"
+                  onClick={() => fileRef.current?.click()}
+                  className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-[#e1e0e5] text-[#756548] hover:bg-[#fafaf5]"
+                >
+                  <Paperclip className="h-5 w-5" />
+                </button>
                 <input
                   autoFocus
                   maxLength={2000}
@@ -441,12 +566,13 @@ export default function MessagesPage() {
                   className="min-w-0 flex-1 rounded-xl border border-[#e1e0e5] px-4 py-3 text-sm outline-none focus:border-[#756548]"
                 />
                 <button
-                  disabled={sending || !draft.trim()}
+                  disabled={sending || (!draft.trim() && !pendingFile)}
                   aria-label="Send message"
                   className="flex h-11 w-11 items-center justify-center rounded-xl bg-[#756548] text-white disabled:opacity-50"
                 >
                   {sending ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
                 </button>
+                </div>
               </form>
             )}
           </section>
