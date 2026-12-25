@@ -7,5 +7,17 @@ import Footer from "@/components/landing/Footer";
 import TeamSection from "@/components/TeamSection";
 
 export default function LandingPage() {
-  return <main className="overflow-hidden bg-cream"><Header /><Hero /><HowItWorks /><Features /><section id="team"><TeamSection /></section><Cta /><Footer /></main>;
+  return (
+    <main className="overflow-hidden bg-cream">
+      <Header />
+      <Hero />
+      <HowItWorks />
+      <Features />
+      <section id="team" className="relative z-10 border-t border-plum/[0.07] bg-cream">
+        <TeamSection />
+      </section>
+      <Cta />
+      <Footer />
+    </main>
+  );
 }

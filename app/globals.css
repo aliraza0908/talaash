@@ -10,3 +10,30 @@ button, input, textarea { font: inherit; }
 ::selection { background: #d6cba3; color: #29282d; }
 .landing-grid { background-image: linear-gradient(rgba(61,47,69,.045) 1px, transparent 1px), linear-gradient(90deg, rgba(61,47,69,.045) 1px, transparent 1px); background-size: 44px 44px; }
 .landing-dots { background-image: radial-gradient(rgba(61,47,69,.12) 1px, transparent 1px); background-size: 18px 18px; }
+
+/* Wesperia-style motion system (Talaash plum/sage identity) */
+@keyframes ribbon-sway {
+  from { transform: translateY(0); }
+  to { transform: translateY(-3px); }
+}
+.ribbon-fin {
+  animation: ribbon-sway 3.6s ease-in-out infinite alternate;
+  will-change: transform;
+}
+@keyframes badge-spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+.scroll-badge-spin { animation: badge-spin 16s linear infinite; }
+@keyframes caret-blink {
+  0%, 45% { opacity: 1; }
+  50%, 95% { opacity: 0; }
+}
+.typewriter-caret { animation: caret-blink 1.05s step-end infinite; }
+
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  .ribbon-fin,
+  .scroll-badge-spin,
+  .typewriter-caret { animation: none; }
+}
