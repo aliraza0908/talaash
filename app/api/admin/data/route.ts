@@ -14,7 +14,7 @@ import {
   Report,
   User,
 } from "@/lib/server/models";
-import { AdminAuditLog, auditAdmin, requireAdmin } from "@/lib/server/admin-audit";
+import { AdminAuditLog, auditAdmin, requireAdmin, requirePermission } from "@/lib/server/admin-audit";
 import { serverError } from "@/lib/server/http";
 import { isValidId, toIso } from "@/lib/server/serialize";
 
@@ -514,6 +514,7 @@ async function auditSection(params: URLSearchParams, limit: number, offset: numb
 export async function GET(request: Request) {
   try {
     const { actor, error } = await requireAdmin();
+    if (!error) { const denied = requirePermission(actor, "data_center"); if (denied) return denied; }
     if (error || !actor) return error;
     const params = new URL(request.url).searchParams;
     const section = params.get("section") || "overview";
