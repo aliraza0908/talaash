@@ -56,7 +56,12 @@ export async function POST(request: Request) {
       await gigs[i].save();
     }
   }
-  return NextResponse.json({ companySkills: company.skills, companyServices: company.services,
+  const FINAL = "https://res.cloudinary.com/iysyi8as/video/upload/v1798221856/lui90qbjcdo83icdysbx.mp4";
+  let finalPost: any = await Post.findOne({ authorId: ali._id, "media.url": FINAL });
+  if (!finalPost) finalPost = await Post.create({ authorId: ali._id, kind: "video", postType: "post",
+    body: "Full Talaash walkthrough — how verified students, companies, opportunities and gigs connect in one platform.",
+    media: [{ url: FINAL, type: "video", name: "Talaash full walkthrough" }] });
+  return NextResponse.json({ finalPost: String(finalPost._id), companySkills: company.skills, companyServices: company.services,
     featured: ali.featured, posts: posts.length, videoPost: String(videoPost._id), gigs: gigs.length,
     gigMedia: gigs.map((g: any) => (g.media || []).length) });
 }
