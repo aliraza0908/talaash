@@ -15,12 +15,11 @@ type TeamMember = {
   photo: string;
 };
 
-// Display order matches the previous sorted render: CEO first, then
-// co-founders.
+// Names and photos only — no titles.
 const teamMembers: TeamMember[] = [
-  { id: "ch-aliraza", name: "Ali Raza", role: "CEO", bio: "", photo: "/team/ch-aliraza.png" },
-  { id: "maheen-noor", name: "Maheen Noor", role: "Co-Founder", bio: "", photo: "/team/maheen-noor.png" },
-  { id: "amta-hafeez", name: "Amta Hafeez", role: "Co-Founder", bio: "", photo: "/team/amta-hafeez.png" },
+  { id: "ch-aliraza", name: "Ali Raza", role: "", bio: "", photo: "/team/ch-aliraza.png" },
+  { id: "maheen-noor", name: "Maheen Noor", role: "", bio: "", photo: "/team/maheen-noor.png" },
+  { id: "amta-hafeez", name: "Amta Hafeez", role: "", bio: "", photo: "/team/amta-hafeez.png" },
 ];
 
 export default function TeamSection() {
@@ -40,7 +39,7 @@ export default function TeamSection() {
             alt={member.name}
             className="h-full w-full object-cover object-center grayscale transition duration-300 group-hover:-translate-y-1 group-hover:grayscale-0 group-hover:shadow-[0_16px_30px_rgba(61,47,69,.14)]"
           />
-          <div className="absolute bottom-4 left-4 rounded-full bg-white px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-ink shadow-sm">{member.role}</div>
+          {member.role && <div className="absolute bottom-4 left-4 rounded-full bg-white px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-ink shadow-sm">{member.role}</div>}
         </div>
         <div className="mt-4 flex items-start gap-2">
           <div className="flex-1">

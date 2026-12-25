@@ -12,7 +12,7 @@ import { MaskedLine, ParticleField, ScrollBadge, StarSpecks, TypewriterPill } fr
 const trust = [
   { icon: BadgeCheck, label: "Verified identities" },
   { icon: GraduationCap, label: "Built for students" },
-  { icon: Sparkles, label: "AI growth guidance" },
+  { icon: Sparkles, label: "Skill-matched opportunities" },
 ];
 
 export default function Hero() {

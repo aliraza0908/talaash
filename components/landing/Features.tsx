@@ -35,8 +35,8 @@ const wheelCards: WheelCard[] = [
   },
   {
     number: "03",
-    title: "AI profile analyzer",
-    text: "Get practical guidance for your next stronger step.",
+    title: "AI description help",
+    text: "Draft your intro or company description with AI, then edit it in your own words.",
     icon: <BrainCircuit className="h-5 w-5" />,
     theme: "lavender",
   },
@@ -56,8 +56,8 @@ const wheelCards: WheelCard[] = [
   },
   {
     number: "06",
-    title: "AI growth guidance",
-    text: "Turn what you know into what comes next, one step at a time.",
+    title: "Skill-matched opportunities",
+    text: "Scholarships, internships and gigs that match your skills come to you first.",
     icon: <Sparkles className="h-5 w-5" />,
     theme: "sage",
   },
