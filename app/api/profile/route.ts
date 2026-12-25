@@ -55,6 +55,10 @@ function publicProfile(user: Record<string, unknown>, includeEmail: boolean) {
           };
         }).filter((item) => item.company_id)
       : [],
+    // Phone/WhatsApp hidden unless owner opted in (or viewing own).
+    phone: includeEmail || user.showPhone === true ? (user.phone || null) : null,
+    show_phone: user.showPhone === true,
+    company_status: user.role === "Client" ? (user.companyStatus || "approved") : null,
     verified: isTrusted(user),
     // Public badge only; card image and roll number never leave the
     // owner/admin views below.
@@ -165,6 +169,12 @@ export async function PATCH(request: Request) {
       if (!["female", "male", "other", null, ""].includes(body.gender)) return NextResponse.json({ error: "Choose a valid gender." }, { status: 400 });
       patch.gender = body.gender || null;
     }
+    if (body.phone !== undefined) {
+      const value = String(body.phone || "").trim();
+      if (value && !/^[+0-9][0-9\s-]{6,18}$/.test(value)) return NextResponse.json({ error: "Enter a valid phone number." }, { status: 400 });
+      patch.phone = value || null;
+    }
+    if (body.show_phone !== undefined) patch.showPhone = body.show_phone === true;
     if (body.province !== undefined) {
       const value = String(body.province || "").trim().slice(0, 60);
       patch.province = value || null;

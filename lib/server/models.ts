@@ -58,6 +58,17 @@ const userSchema = new Schema({
   studentCardReviewedAt: { type: Date, default: null },
   studentCardRejectionReason: { type: String, maxlength: 500 },
   banned: { type: Boolean, default: false },
+  // Company approval: new Client accounts wait for admin approval before
+  // posting opportunities/gigs/requests. Existing accounts (field absent)
+  // are treated as approved so nobody already live breaks.
+  companyStatus: { type: String, enum: ["pending", "approved", "rejected", "not_required"], default: "not_required", index: true },
+  companyReviewedAt: { type: Date, default: null },
+  companyRejectionReason: { type: String, maxlength: 500 },
+  // Phone/WhatsApp: PRIVATE by default. Only shown publicly when the
+  // owner explicitly opts in with showPhone. Never in search results.
+  phone: { type: String, maxlength: 20 },
+  showPhone: { type: Boolean, default: false },
+  blockedUsers: { type: [{ type: Schema.Types.ObjectId, ref: "User" }], default: [] },
   gender: { type: String, enum: ["female", "male", "other", null], default: null },
   province: { type: String, maxlength: 60 },
 }, { timestamps: true });
@@ -213,6 +224,16 @@ const oppReportSchema = new Schema({
   status: { type: String, enum: ["open", "resolved"], default: "open", index: true },
 }, { timestamps: true });
 
+const reportSchema = new Schema({
+  reporterId: { type: Schema.Types.ObjectId, ref: "User", required: true, index: true },
+  targetType: { type: String, enum: ["user", "post"], required: true },
+  targetId: { type: Schema.Types.ObjectId, required: true, index: true },
+  reason: { type: String, required: true, maxlength: 500 },
+  status: { type: String, enum: ["open", "resolved"], default: "open", index: true },
+}, { timestamps: true });
+reportSchema.index({ reporterId: 1, targetType: 1, targetId: 1, status: 1 });
+
+export const Report = models.Report || model("Report", reportSchema);
 export const Opportunity = models.Opportunity || model("Opportunity", opportunitySchema);
 export const OpportunityApplication = models.OpportunityApplication || model("OpportunityApplication", oppApplicationSchema);
 export const OpportunityReport = models.OpportunityReport || model("OpportunityReport", oppReportSchema);

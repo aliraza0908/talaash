@@ -36,6 +36,21 @@ export function studentVerification(user: AnyUser) {
   };
 }
 
+/** Company approval: new Client accounts are pending until an admin
+ * approves. Accounts created before this field existed have no value
+ * and are treated as approved. */
+export function companyApproved(user: AnyUser): boolean {
+  if (!user || user.role !== "Client") return true;
+  return user.companyStatus !== "pending" && user.companyStatus !== "rejected";
+}
+export function companyGateResponse(user: AnyUser): NextResponse | null {
+  if (companyApproved(user)) return null;
+  return NextResponse.json(
+    { error: "Your company account is waiting for Talaash approval. You can browse and complete your page; posting opens after approval." },
+    { status: 403 },
+  );
+}
+
 /** True when the user carries any trust tick (admin tick or student). */
 export function isTrusted(user: AnyUser): boolean {
   return Boolean(user?.verified) || studentVerification(user).studentVerified;

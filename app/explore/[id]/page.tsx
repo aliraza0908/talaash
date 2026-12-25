@@ -13,6 +13,7 @@ import {
   type ApiPost,
 } from "@/lib/gigs";
 import { fetchOwnProfile } from "@/lib/profile";
+import ApplyButton from "@/components/ApplyButton";
 import {
   ESCROW_ACCOUNT_TITLE,
   ESCROW_NUMBER_DISPLAY,
@@ -29,6 +30,8 @@ import styles from "@/components/gigs/gigs.module.css";
 export default function GigDetailPage({ params }: { params: { id: string } }) {
   const [gig, setGig] = useState<ApiPost | null>(null);
   const [userId, setUserId] = useState<string | null>(null);
+  const [viewerRole, setViewerRole] = useState<string | null>(null);
+  const [applicants, setApplicants] = useState<any[]>([]);
   const [signedOut, setSignedOut] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -60,6 +63,7 @@ export default function GigDetailPage({ params }: { params: { id: string } }) {
       ]);
       if (cancelled) return;
       setUserId(profileResult.profile?.id || null);
+      setViewerRole(profileResult.profile?.role || null);
       setSignedOut(profileResult.signedOut);
       let found = gigs.find((post) => post.id === params.id) || null;
       if (!found) {
@@ -84,6 +88,12 @@ export default function GigDetailPage({ params }: { params: { id: string } }) {
           }
         } catch {
           // Payment history is extra context; the form still works.
+        }
+        if (found.author.id === profileResult.profile.id) {
+          try {
+            const payload = await apiFetch<{ applications?: any[] }>(`/api/applications?post_id=${found.id}`);
+            if (!cancelled && Array.isArray(payload.applications)) setApplicants(payload.applications);
+          } catch { /* applicants section stays empty */ }
         }
       }
     }
@@ -254,15 +264,67 @@ export default function GigDetailPage({ params }: { params: { id: string } }) {
             </span>{" "}
             {author?.id ? (
               <Link href={`/u/${author.id}`} className="hover:underline">
-                {author.name || "Talaash member"}
+                {(author.role === "Client" && author.company_name) || author.name || "Talaash member"}
               </Link>
             ) : (
               author?.name || "Talaash member"
             )}
             {author?.verified ? " ✓" : ""}
-            {author?.role ? ` · ${author.role}` : ""}
+            {author?.role ? ` · ${author.role === "Client" ? "Company" : author.role}` : ""}
           </p>
           <p className={styles.desc}>{gig.body}</p>
+          {gig.match_reason && (
+            <p style={{ display: "inline-block", borderRadius: 999, background: "#d1fae5", color: "#065f46", padding: "4px 10px", fontSize: 12, fontWeight: 700 }}>
+              ★ {gig.match_reason}
+            </p>
+          )}
+          {gig.skills.length > 0 && (
+            <p className={styles.desc}>Skills: {gig.skills.join(", ")}</p>
+          )}
+          {gig.post_type !== "post" && (
+            <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 12, marginTop: 12 }}>
+              <ApplyButton
+                postId={gig.id}
+                applied={gig.applied}
+                applicationCount={gig.application_count}
+                isOwner={Boolean(userId && author && userId === author.id)}
+                viewerRole={viewerRole}
+                signedOut={signedOut}
+                onApplied={() => setGig({ ...gig, applied: true, application_count: gig.application_count + 1 })}
+                onError={setError}
+                onNotice={setNotice}
+                className={styles.btn}
+              />
+              <span style={{ fontSize: 13, color: "#6b7280", fontWeight: 600 }}>
+                {gig.application_count} application{gig.application_count === 1 ? "" : "s"} · Apply sends your profile as your CV
+              </span>
+            </div>
+          )}
+          {author && userId === author.id && gig.post_type !== "post" && (
+            <section aria-label="Applicants" style={{ marginTop: 28, border: "1px solid #e5e7eb", borderRadius: 16, padding: 20, background: "#fbfaf7" }}>
+              <h2 style={{ marginTop: 0 }}>Applicants ({applicants.length})</h2>
+              {applicants.length === 0 ? (
+                <p className={styles.desc}>No applications yet. Students who apply with their profile will appear here.</p>
+              ) : applicants.map((row) => (
+                <div key={row.id} style={{ borderTop: "1px solid #e5e7eb", padding: "12px 0" }}>
+                  <Link href={`/u/${row.applicant_id}`} className="font-bold hover:underline">{row.snapshot?.name || "Student"}</Link>
+                  <p className={styles.desc}>
+                    {[row.snapshot?.degree?.replace("Other: ", ""), row.snapshot?.semester ? `${row.snapshot.semester} semester` : null, row.snapshot?.institute?.replace("Other: ", ""), row.snapshot?.city, typeof row.snapshot?.cgpa === "number" ? `CGPA ${row.snapshot.cgpa.toFixed(2)}` : null].filter(Boolean).join(" · ")}
+                  </p>
+                  {Array.isArray(row.snapshot?.skills) && row.snapshot.skills.length > 0 && (
+                    <p className={styles.desc}>Skills: {row.snapshot.skills.join(", ")}</p>
+                  )}
+                  {Array.isArray(row.snapshot?.projects) && row.snapshot.projects.length > 0 && (
+                    <p className={styles.desc}>Projects: {row.snapshot.projects.map((item: any) => item.title).join(", ")}</p>
+                  )}
+                  <p style={{ display: "flex", gap: 8, marginTop: 8 }}>
+                    <Link className={`${styles.btn} ${styles.btnGhost}`} href={`/u/${row.applicant_id}`}>View profile</Link>
+                    <Link className={styles.btn} href={`/messages?to=${row.applicant_id}`}>Message</Link>
+                  </p>
+                </div>
+              ))}
+            </section>
+          )}
           <div className={styles.detailsGrid}>
             <div>
               <strong>{gig.price !== null ? `$${gig.price}` : "On request"}</strong>
@@ -292,12 +354,12 @@ export default function GigDetailPage({ params }: { params: { id: string } }) {
           <div className={styles.actions}>
             {author && author.id !== userId && (
               <Link className={styles.btn} href={`/messages?to=${author.id}`}>
-                Message seller
+                Message
               </Link>
             )}
             {author && (
               <Link className={`${styles.btn} ${styles.btnGhost}`} href={`/u/${author.id}`}>
-                View profile
+                {author.role === "Client" ? "View company page" : "View profile"}
               </Link>
             )}
             <button

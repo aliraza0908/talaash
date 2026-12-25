@@ -28,6 +28,7 @@ import {
   X,
 } from "lucide-react";
 import NotificationBell from "@/components/NotificationBell";
+import ApplyButton from "@/components/ApplyButton";
 import AccountMenu from "@/components/AccountMenu";
 import { fetchOwnProfile, type ProfileRow } from "@/lib/profile";
 import { uploadToCloudinary } from "@/lib/cloudinary";
@@ -58,7 +59,7 @@ const typeLabels: Record<PostType, string> = {
   post: "Post",
   project: "Project",
   gig: "Gig",
-  request: "Client request",
+  request: "Company request",
 };
 const typeStyles: Record<PostType, string> = {
   post: "border-slate-200",
@@ -238,11 +239,11 @@ export default function RealFeed() {
                         <a href={`/u/${person.id}`} className="flex min-w-0 flex-1 items-center gap-3">
                           <Avatar author={person} />
                           <span className="min-w-0">
-                            <strong className="block truncate">{person.name}</strong>
+                            <strong className="block truncate">{(person.role === "Client" && person.company_name) || person.name}</strong>
                             <small className="block truncate text-slate-500">
-                              {person.role}
-                              {person.company_name
-                                ? ` · ${person.company_name}`
+                              {person.role === "Client" ? "Company" : person.role}
+                              {person.role === "Client" && person.industry
+                                ? ` · ${person.industry}`
                                 : person.institute
                                   ? ` · ${person.institute}`
                                   : ""}
@@ -346,6 +347,14 @@ export default function RealFeed() {
               <a href="/explore" className="mt-3 flex items-center gap-3 text-slate-500 transition hover:text-primary">
                 <Sparkles className="h-4 w-4" />
                 Explore gigs
+              </a>
+              <a href="/companies" className="mt-3 flex items-center gap-3 text-slate-500 transition hover:text-primary">
+                <Network className="h-4 w-4" />
+                Companies
+              </a>
+              <a href="/profile#applications" className="mt-3 flex items-center gap-3 text-slate-500 transition hover:text-primary">
+                <FileImage className="h-4 w-4" />
+                Applications
               </a>
               <a href="/profile" className="mt-3 flex items-center gap-3 text-slate-500 transition hover:text-primary">
                 <UserRound className="h-4 w-4" />
@@ -473,6 +482,7 @@ export default function RealFeed() {
                     key={post.id}
                     post={post}
                     userId={userId}
+                    viewerRole={profile?.role || null}
                     isAdmin={Boolean(profile?.is_admin)}
                     onChange={updatePost}
                     onDelete={removePost}
@@ -584,7 +594,7 @@ function ProfileCard({ profile, signedOut }: { profile: ProfileRow | null; signe
           {profile?.name || (signedOut ? "Welcome to Talaash" : "Your profile")}
         </h2>
         <p className="mt-1 text-xs leading-5 text-slate-500">
-          {profile ? [profile.role, profile.degree?.replace("Other: ", ""), profile.semester ? `${profile.semester} semester` : null, profile.institute?.replace("Other: ", "")].filter(Boolean).join(" · ") : "Sign in to share your work and connect."}
+          {profile ? [profile.role === "Client" ? "Company" : profile.role, profile.role === "Client" ? profile.company_name : profile.degree?.replace("Other: ", ""), profile.semester ? `${profile.semester} semester` : null, profile.role === "Client" ? profile.industry : profile.institute?.replace("Other: ", ""), profile.city].filter(Boolean).join(" · ") : "Sign in to share your work and connect."}
         </p>
         {profile && (
           <a
@@ -624,7 +634,7 @@ function PeopleYouMayKnow() {
     <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
       <h2 className="font-display text-lg font-bold">Your network</h2>
       <p className="mt-2 text-sm leading-6 text-slate-500">
-        Find students, mentors and clients, and send connection requests.
+        Find students and companies, follow company pages, and send connection requests.
       </p>
       <a
         href="/network"
@@ -693,6 +703,7 @@ function FeedSkeleton() {
 function PostCard({
   post,
   userId,
+  viewerRole,
   isAdmin,
   onChange,
   onDelete,
@@ -701,6 +712,7 @@ function PostCard({
 }: {
   post: Post;
   userId: string | null;
+  viewerRole: string | null;
   isAdmin: boolean;
   onChange: (post: Post) => void;
   onDelete: (id: string) => void;
@@ -849,14 +861,14 @@ function PostCard({
           )}
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-2">
-              <h2 className="truncate text-sm font-bold">{author?.id ? <a href={`/u/${author.id}`} className="hover:underline">{author.name}</a> : author?.name || "Talaash member"}</h2>
+              <h2 className="truncate text-sm font-bold">{author?.id ? <a href={`/u/${author.id}`} className="hover:underline">{(author.role === "Client" && author.company_name) || author.name}</a> : author?.name || "Talaash member"}</h2>
               {author?.verified && (
                 <span title="Blue tick">
                   <Check className="h-4 w-4 rounded-full bg-blue-600 p-0.5 text-white" />
                 </span>
               )}
               <span className="rounded bg-primarySoft px-2 py-1 text-[9px] font-bold uppercase text-primary">
-                {author?.role || "Member"}
+                {author?.role === "Client" ? "Company" : author?.role || "Member"}
               </span>
             </div>
             <p className="mt-1 text-xs text-slate-400">{timeAgo(post.created_at)}</p>
@@ -870,7 +882,9 @@ function PostCard({
               <Trash2 className="h-4 w-4" />
             </button>
           )}
-          <MoreHorizontal className="h-5 w-5 text-slate-300" />
+          {userId && userId !== author?.id && (
+            <button aria-label="Report post" title="Report post" onClick={() => { const reason = window.prompt("Why are you reporting this post?"); if (!reason || reason.trim().length < 5) return; void fetch("/api/safety", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "report", target_type: "post", target_id: post.id, reason }) }).then((r) => window.alert(r.ok ? "Report sent. Talaash will review it." : "Report could not be sent.")); }} className="rounded-lg px-2 py-1 text-xs font-bold text-slate-400 hover:bg-amber-50 hover:text-amber-700">Report</button>
+          )}
         </div>
         {post.title && <h3 className="mt-5 font-display text-2xl font-bold">{post.title}</h3>}
         <p className="mt-4 whitespace-pre-wrap text-sm leading-7 text-slate-700">{post.body}</p>
@@ -878,6 +892,38 @@ function PostCard({
           <div className="mt-4 flex items-center justify-between rounded-xl bg-white/80 p-3 text-sm">
             <span className="font-bold text-slate-600">{typeLabels[post.post_type]}</span>
             {post.price !== null && <strong className="text-lg text-primary">${post.price}</strong>}
+          </div>
+        )}
+        {post.match_reason && (
+          <p className="mt-3 inline-flex rounded-full bg-emerald-100 px-3 py-1 text-xs font-bold text-emerald-800">
+            ★ {post.match_reason}
+          </p>
+        )}
+        {post.skills.length > 0 && (
+          <div className="mt-3 flex flex-wrap gap-1.5">
+            {post.skills.map((skill) => (
+              <span key={skill} className={`rounded-full px-2.5 py-1 text-xs font-semibold ${post.matched_skills.some((item) => item.toLowerCase() === skill.toLowerCase()) ? "bg-emerald-600 text-white" : "bg-slate-100 text-slate-600"}`}>
+                {skill}
+              </span>
+            ))}
+          </div>
+        )}
+        {post.post_type !== "post" && (
+          <div className="mt-4 flex flex-wrap items-center gap-3">
+            <ApplyButton
+              postId={post.id}
+              applied={post.applied}
+              applicationCount={post.application_count}
+              isOwner={Boolean(userId && userId === author?.id)}
+              viewerRole={viewerRole}
+              signedOut={!userId}
+              onApplied={() => onChange({ ...post, applied: true, application_count: post.application_count + 1 })}
+              onError={onError}
+              onNotice={onNotice}
+            />
+            <span className="text-xs font-semibold text-slate-400">
+              {post.application_count} application{post.application_count === 1 ? "" : "s"}
+            </span>
           </div>
         )}
       </div>
@@ -1057,6 +1103,7 @@ function PostComposer({
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
   const [price, setPrice] = useState("");
+  const [skillsText, setSkillsText] = useState("");
   const [files, setFiles] = useState<File[]>([]);
   const [progress, setProgress] = useState(0);
   const [error, setError] = useState("");
@@ -1066,19 +1113,20 @@ function PostComposer({
     try {
       const raw = localStorage.getItem("talaash-composer-draft");
       if (!raw) return;
-      const draft = JSON.parse(raw) as { title?: string; body?: string; price?: string; postType?: PostType };
+      const draft = JSON.parse(raw) as { title?: string; body?: string; price?: string; skillsText?: string; postType?: PostType };
       if (draft.title) setTitle(draft.title.slice(0, 120));
       if (draft.body) setBody(draft.body.slice(0, 3000));
       if (draft.price) setPrice(draft.price);
+      if (draft.skillsText) setSkillsText(draft.skillsText.slice(0, 640));
       if (draft.postType) setPostType(draft.postType);
     } catch { /* corrupted draft */ }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   useEffect(() => {
     try {
-      if (title || body || price) localStorage.setItem("talaash-composer-draft", JSON.stringify({ title, body, price, postType }));
+      if (title || body || price || skillsText) localStorage.setItem("talaash-composer-draft", JSON.stringify({ title, body, price, skillsText, postType }));
     } catch { /* storage unavailable */ }
-  }, [title, body, price, postType]);
+  }, [title, body, price, skillsText, postType]);
 
   async function chooseFiles(event: ChangeEvent<HTMLInputElement>) {
     const selected = Array.from(event.target.files || []);
@@ -1131,6 +1179,7 @@ function PostComposer({
           title: title.trim() || null,
           body: body.trim(),
           price: price ? Number(price) : null,
+          skills: postType === "post" ? [] : skillsText.split(",").map((skill) => skill.trim()).filter(Boolean).slice(0, 15),
           media,
         }),
       });
@@ -1143,6 +1192,7 @@ function PostComposer({
             id: user.id,
             name: user.name,
             role: user.role,
+            company_name: user.company_name,
             avatar_url: user.avatar_url,
             verified: user.verified,
           };
@@ -1213,6 +1263,18 @@ function PostComposer({
             placeholder={postType === "gig" ? "Starting price (USD)" : "Budget (USD, optional)"}
             className="mt-3 w-full rounded-xl border border-slate-200 px-4 py-3 text-sm outline-none focus:border-emerald-600"
           />
+        )}
+        {postType !== "post" && (
+          <div className="mt-3">
+            <input
+              maxLength={640}
+              value={skillsText}
+              onChange={(event) => setSkillsText(event.target.value)}
+              placeholder="Skills needed / offered, comma separated (e.g. React, Python)"
+              className="w-full rounded-xl border border-slate-200 px-4 py-3 text-sm outline-none focus:border-emerald-600"
+            />
+            <p className="mt-1 text-xs text-slate-400">Students with these skills will see this first in their feed, with the match shown.</p>
+          </div>
         )}
         <textarea
           required

@@ -4,6 +4,7 @@ import { Connection, Post, SavedPost, User } from "@/lib/server/models";
 import { getAuthUser, serverError } from "@/lib/server/http";
 import { escapeRegex, serializePost } from "@/lib/server/serialize";
 import { LIMITS } from "@/lib/limits";
+import { matchReason, matchedSkills } from "@/lib/server/match";
 
 export async function GET(request: Request) {
   try {
@@ -19,20 +20,21 @@ export async function GET(request: Request) {
 
     // Only email-verified, non-banned people are discoverable.
     const people = await User.find({
+      role: { $in: ["Student", "Client"] },
       emailVerified: { $ne: null },
       banned: { $ne: true },
       studentVerificationStatus: { $nin: ["pending", "rejected"] },
       $or: [{ name: pattern }, { institute: pattern }, { skills: pattern }, { companyName: pattern }, { industry: pattern }, { city: pattern }],
     })
-      .select("name role avatarUrl verified institute skills companyName companyType industry city")
+      .select("name role avatarUrl verified institute degree semester cgpa skills companyName companyType industry city")
       .sort({ createdAt: -1 })
       .limit(20)
       .lean();
 
-    const posts = await Post.find({ $or: [{ title: pattern }, { body: pattern }] })
+    const posts = await Post.find({ $or: [{ title: pattern }, { body: pattern }, { skills: pattern }] })
       .sort({ createdAt: -1 })
       .limit(20)
-      .populate("authorId", "name role avatarUrl verified email institute studentVerificationMethod studentVerificationStatus")
+      .populate("authorId", "name role avatarUrl verified institute companyName studentVerificationMethod studentVerificationStatus")
       .populate("comments.authorId", "name role avatarUrl")
       .populate("likes", "name avatarUrl")
       .lean();
@@ -77,6 +79,9 @@ export async function GET(request: Request) {
         avatar_url: user.avatarUrl || null,
         verified: Boolean(user.verified),
         institute: user.institute || null,
+        degree: user.degree || null,
+        semester: user.semester || null,
+        cgpa: typeof user.cgpa === "number" ? user.cgpa : null,
         company_name: user.companyName || null,
         company_type: user.companyType || null,
         industry: user.industry || null,
@@ -84,9 +89,19 @@ export async function GET(request: Request) {
         skills: user.skills || [],
         connection_status: connectionByOther.get(String(user._id)) || "none",
       })),
-      posts: posts.map((post: { _id: unknown }) =>
-        serializePost(post, saved.has(String(post._id))),
-      ),
+      posts: await (async () => {
+        const viewer = me ? await User.findById(me.id).select("skills").lean() : null;
+        const viewerSkills: string[] = Array.isArray((viewer as { skills?: unknown } | null)?.skills)
+          ? (viewer as { skills: string[] }).skills
+          : [];
+        return posts.map((post: Record<string, any>) => {
+          const matched = matchedSkills(post, viewerSkills);
+          return serializePost(post, saved.has(String(post._id)), {
+            matched_skills: matched,
+            match_reason: matchReason(matched),
+          });
+        });
+      })(),
     });
   } catch (error) {
     return serverError(error, "GET /api/search");

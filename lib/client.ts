@@ -78,6 +78,19 @@ export async function validateUploadFile(
   if (isImage && file.size > IMAGE_MAX_BYTES) return "Each photo must be 5 MB or smaller.";
   if (isVideo && file.size > VIDEO_MAX_BYTES) return "Each video must be 50 MB or smaller.";
   if (file.size === 0) return "That file is empty or corrupted. Please choose another.";
+  // Magic-byte check: renamed files (exe -> .jpg/.pdf) are rejected.
+  try {
+    const head = new Uint8Array(await file.slice(0, 12).arrayBuffer());
+    const starts = (...bytes: number[]) => bytes.every((b, i) => head[i] === b);
+    const isJpeg = starts(0xff, 0xd8, 0xff);
+    const isPng = starts(0x89, 0x50, 0x4e, 0x47);
+    const isWebp = starts(0x52, 0x49, 0x46, 0x46) && head[8] === 0x57 && head[9] === 0x45;
+    const isPdfMagic = starts(0x25, 0x50, 0x44, 0x46); // %PDF
+    if (isPdf && !isPdfMagic) return "That file is not a real PDF. Please choose a PDF file.";
+    if (file.type === "image/jpeg" && !isJpeg) return "That image looks corrupted. Please choose another.";
+    if (file.type === "image/png" && !isPng) return "That image looks corrupted. Please choose another.";
+    if (file.type === "image/webp" && !isWebp) return "That image looks corrupted. Please choose another.";
+  } catch { /* header read failure falls through to decode check */ }
   if (isImage && typeof createImageBitmap === "function") {
     try {
       const bitmap = await createImageBitmap(file);
@@ -87,4 +100,27 @@ export async function validateUploadFile(
     }
   }
   return null;
+}
+
+/**
+ * Auto-compress a large photo before upload: max 1600px, JPEG q0.82.
+ * Small files pass through untouched. Slow connections thank us.
+ */
+export async function compressImage(file: File): Promise<File> {
+  if (!IMAGE_TYPES.includes(file.type) || file.size < 800 * 1024) return file;
+  if (typeof createImageBitmap !== "function" || typeof document === "undefined") return file;
+  try {
+    const bitmap = await createImageBitmap(file);
+    const scale = Math.min(1, 1600 / Math.max(bitmap.width, bitmap.height));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.round(bitmap.width * scale);
+    canvas.height = Math.round(bitmap.height * scale);
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return file;
+    ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    bitmap.close();
+    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.82));
+    if (!blob || blob.size >= file.size) return file;
+    return new File([blob], file.name.replace(/\.(png|webp)$/i, ".jpg"), { type: "image/jpeg" });
+  } catch { return file; }
 }

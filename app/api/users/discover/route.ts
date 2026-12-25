@@ -14,12 +14,13 @@ export async function GET() {
     // Exclude self, banned, and email-unverified accounts.
     const users = await User.find({
       _id: { $ne: me.id },
+      role: { $in: ["Student", "Client"] },
       emailVerified: { $ne: null },
       banned: { $ne: true },
       // Card students appear only after admin approval.
       studentVerificationStatus: { $nin: ["pending", "rejected"] },
     })
-      .select("name role avatarUrl verified institute city skills companyName companyType industry")
+      .select("name role avatarUrl verified institute degree semester cgpa city skills companyName companyType industry")
       .sort({ createdAt: -1 })
       .limit(50)
       .lean();
@@ -67,6 +68,9 @@ export async function GET() {
           avatar_url: user.avatarUrl || null,
           verified: Boolean(user.verified),
           institute: user.institute || null,
+          degree: user.degree || null,
+          semester: user.semester || null,
+          cgpa: typeof user.cgpa === "number" ? user.cgpa : null,
           company_name: user.companyName || null,
           company_type: user.companyType || null,
           industry: user.industry || null,

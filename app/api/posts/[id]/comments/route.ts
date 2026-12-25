@@ -6,12 +6,15 @@ import { isValidId, serializeCommentAuthor, toIso } from "@/lib/server/serialize
 import { notify } from "@/lib/server/notify";
 import { LIMITS, textError } from "@/lib/limits";
 import { verificationGate } from "@/lib/server/student-verification";
+import { rateLimit } from "@/lib/server/rate-limit";
 
 export async function POST(request: Request, { params }: { params: { id: string } }) {
   try {
     const me = await getAuthUser();
     if (!me) return unauthorized("Sign in to comment.");
     const gate = await verificationGate(me.id); if (gate) return gate;
+    const limited = rateLimit(`comment:${me.id}`, 30, 60 * 60 * 1000);
+    if (limited) return limited;
     if (!isValidId(params.id)) {
       return NextResponse.json({ error: "Invalid post." }, { status: 400 });
     }

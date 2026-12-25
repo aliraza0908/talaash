@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { connectDb } from "@/lib/server/db";
-import { EscrowOrder, Message, Post, SavedPost, User } from "@/lib/server/models";
+import { EscrowOrder, Message, Post, Report, SavedPost, User } from "@/lib/server/models";
 import { notify } from "@/lib/server/notify";
 import { ensureAdmin } from "@/lib/server/admin";
 import { getAuthUser, readJson, serverError, unauthorized } from "@/lib/server/http";
@@ -41,7 +41,7 @@ export async function GET() {
       Post.find({})
         .sort({ createdAt: -1 })
         .limit(20)
-        .populate("authorId", "name role avatarUrl verified email institute studentVerificationMethod studentVerificationStatus")
+        .populate("authorId", "name role avatarUrl verified institute studentVerificationMethod studentVerificationStatus")
         .populate("comments.authorId", "name role avatarUrl")
       .populate("likes", "name avatarUrl")
         .lean(),
@@ -90,7 +90,26 @@ export async function GET() {
           duplicate_roll: await duplicateRollFlag(row._id, row.institute, row.rollNumber),
         })),
     );
+    const [companyRows, reportRows] = await Promise.all([
+      User.find({ role: "Client", companyStatus: { $in: ["pending", "rejected", "approved"] } })
+        .select("name email companyName companyType industry city description companyStatus companyRejectionReason createdAt avatarUrl")
+        .sort({ createdAt: -1 }).limit(100).lean(),
+      Report.find({ status: "open" }).sort({ createdAt: -1 }).limit(100)
+        .populate("reporterId", "name email").lean(),
+    ]);
     return NextResponse.json({
+      companies: companyRows.map((row: Record<string, any>) => ({
+        user_id: String(row._id), name: row.name, email: row.email,
+        company_name: row.companyName || null, company_type: row.companyType || null,
+        industry: row.industry || null, city: row.city || null,
+        description: row.description || null, status: row.companyStatus,
+        rejection_reason: row.companyRejectionReason || null, created_at: toIso(row.createdAt),
+      })),
+      reports: reportRows.map((row: Record<string, any>) => ({
+        id: String(row._id), target_type: row.targetType, target_id: String(row.targetId),
+        reason: row.reason, reporter_name: row.reporterId?.name || null,
+        reporter_email: row.reporterId?.email || null, created_at: toIso(row.createdAt),
+      })),
       student_cards: cardQueue,
       stats: { users, posts, gigs, messages },
       users: userRows.map((user: Record<string, any>) => ({
@@ -165,6 +184,35 @@ export async function PATCH(request: Request) {
         `<div style="font-family:sans-serif"><h2>${decision === "approved" ? "Student verification approved" : "Student verification update"}</h2><p>${text}</p><p><a href="https://talaash.microx.tech/profile">Open your Talaash profile</a></p></div>`,
       ).catch(() => ({ sent: false }));
       return NextResponse.json({ ok: true, status: decision });
+    }
+
+    // Company approval decision.
+    if (body.company_user_id) {
+      if (!isValidId(body.company_user_id)) return NextResponse.json({ error: "Invalid company." }, { status: 400 });
+      const decision = String(body.company_decision || "");
+      if (!["approved", "rejected"].includes(decision)) return NextResponse.json({ error: "Choose approve or reject." }, { status: 400 });
+      const reason = String(body.company_reason || "").trim().slice(0, 500);
+      if (decision === "rejected" && reason.length < 3) return NextResponse.json({ error: "Write a short reason." }, { status: 400 });
+      const company = await User.findById(body.company_user_id);
+      if (!company || company.role !== "Client") return NextResponse.json({ error: "Company account not found." }, { status: 404 });
+      company.companyStatus = decision;
+      company.companyReviewedAt = new Date();
+      company.companyRejectionReason = decision === "rejected" ? reason : undefined;
+      if (decision === "approved") company.verified = true;
+      await company.save();
+      const text = decision === "approved"
+        ? "Your company page is approved. You can now post opportunities and gigs on Talaash."
+        : `Your company page could not be approved: ${reason}`;
+      await notify(String(company._id), "company_verification", text, "/profile", me.id);
+      await sendEmail(company.email, decision === "approved" ? "Your Talaash company page is approved" : "Your Talaash company page update",
+        `<div style="font-family:sans-serif"><p>${text}</p></div>`).catch(() => ({ sent: false }));
+      return NextResponse.json({ ok: true, status: decision });
+    }
+    // Report resolution.
+    if (body.report_id) {
+      if (!isValidId(body.report_id)) return NextResponse.json({ error: "Invalid report." }, { status: 400 });
+      await Report.findByIdAndUpdate(body.report_id, { status: "resolved" });
+      return NextResponse.json({ ok: true });
     }
 
     // Escrow verification queue: pending_verification -> funded/rejected,

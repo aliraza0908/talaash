@@ -156,13 +156,21 @@ export default function NetworkPage() {
           ? { method: "DELETE" }
           : { method: "POST", body: JSON.stringify({ user_id: person.id }) },
       );
-      setPeople((current) => current.map((item) => item.id === person.id ? { ...item, is_following: Boolean(result.is_following), follower_count: result.follower_count ?? item.follower_count } : item));
+      setPeople((current) =>
+        current.map((item) =>
+          item.id === person.id
+            ? { ...item, is_following: Boolean(result.is_following), follower_count: result.follower_count ?? item.follower_count }
+            : item,
+        ),
+      );
       setNotice(result.is_following ? `Following ${person.company_name || person.name}. New posts will notify you.` : `Unfollowed ${person.company_name || person.name}.`);
       setError("");
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) setSignedOut(true);
       setError(err instanceof Error ? err.message : "Follow could not be updated.");
-    } finally { setBusyId(null); }
+    } finally {
+      setBusyId(null);
+    }
   }
 
   async function updateConnection(id: string, status: "accepted" | "declined") {
@@ -233,7 +241,7 @@ export default function NetworkPage() {
             The right people. New possibilities.
           </h1>
           <p className="mt-5 max-w-2xl text-lg leading-8 text-[#77747b]">
-            Connect with students, mentors and clients, one conversation at a time.
+            Connect with students and companies, one conversation at a time. Follow a company to hear about its new gigs and projects first.
           </p>
           <div className="mt-8 inline-flex items-center gap-4 rounded-xl border border-[#deddd8] bg-white px-5 py-4">
             <UserPlus className="h-7 w-7 text-[#756548]" />
@@ -277,13 +285,13 @@ export default function NetworkPage() {
               className="min-w-56 flex-1 rounded-xl border border-[#deddd8] bg-white px-4 py-3 text-sm outline-none focus:border-[#756548]"
             />
             <div className="flex gap-2" role="group" aria-label="Filter by role">
-              {["All", "Student", "Client", "Professor"].map((role) => (
+              {["All", "Student", "Client"].map((role) => (
                 <button
                   key={role}
                   onClick={() => setRoleFilter(role)}
                   className={`rounded-full px-4 py-2 text-sm font-bold ${roleFilter === role ? "bg-[#756548] text-white" : "bg-white text-[#625f69] ring-1 ring-[#deddd8]"}`}
                 >
-                  {role === "All" ? "Everyone" : `${role}s`}
+                  {role === "All" ? "Everyone" : role === "Client" ? "Companies" : "Students"}
                 </button>
               ))}
             </div>
@@ -333,7 +341,11 @@ export default function NetworkPage() {
                   <PersonCard key={person.id} person={person}>
                     <div className="flex shrink-0 flex-col items-end gap-2">
                     {person.role === "Client" && (
-                      <button disabled={busyId === `follow-${person.id}`} onClick={() => void toggleFollow(person)} className={`rounded-lg px-3 py-2 text-xs font-bold disabled:opacity-60 ${person.is_following ? "bg-[#eff0df] text-[#756548]" : "bg-[#302b36] text-white"}`}>
+                      <button
+                        disabled={busyId === `follow-${person.id}`}
+                        onClick={() => void toggleFollow(person)}
+                        className={`rounded-lg px-3 py-2 text-xs font-bold disabled:opacity-60 ${person.is_following ? "bg-[#eff0df] text-[#756548]" : "bg-[#302b36] text-white"}`}
+                      >
                         {busyId === `follow-${person.id}` ? "..." : person.is_following ? "Following" : "Follow"}
                       </button>
                     )}
@@ -440,7 +452,7 @@ export default function NetworkPage() {
 }
 
 function PersonCard({ person, children }: { person: Person | null | undefined; children: React.ReactNode }) {
-  const subtitle = [person?.role, (person as { company_name?: string | null })?.company_name, person?.institute, person?.city].filter(Boolean).join(" · ");
+  const subtitle = [person?.role === "Client" ? "Company" : person?.role, person?.role === "Client" ? person?.industry : person?.degree?.replace("Other: ", ""), person?.semester ? `${person.semester} semester` : null, person?.institute?.replace("Other: ", ""), person?.city, typeof person?.cgpa === "number" ? `CGPA ${person.cgpa.toFixed(2)}` : null].filter(Boolean).join(" · ");
   return (
     <article className="flex items-center gap-3 rounded-2xl border border-[#deddd8] bg-white p-4 shadow-sm">
       <div className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-[#eff0df] font-bold text-[#756548]">
@@ -464,7 +476,9 @@ function PersonCard({ person, children }: { person: Person | null | undefined; c
         </h2>
         <p className="truncate text-xs text-[#8b8890]">{subtitle || "Community member"}</p>
         {person?.role === "Client" && (
-          <p className="mt-1 text-xs font-semibold text-[#756548]">{(person.follower_count || 0).toLocaleString()} follower{(person.follower_count || 0) === 1 ? "" : "s"}</p>
+          <p className="mt-1 text-xs font-semibold text-[#756548]">
+            {(person.follower_count || 0).toLocaleString()} follower{(person.follower_count || 0) === 1 ? "" : "s"}
+          </p>
         )}
         {person?.skills && person.skills.length > 0 && (
           <p className="mt-1 truncate text-xs text-[#8b8890]">{person.skills.slice(0, 3).join(", ")}</p>

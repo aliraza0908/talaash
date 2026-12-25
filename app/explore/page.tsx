@@ -10,11 +10,13 @@ import {
   type ApiPost,
 } from "@/lib/gigs";
 import { fetchOwnProfile } from "@/lib/profile";
+import ApplyButton from "@/components/ApplyButton";
 import styles from "@/components/gigs/gigs.module.css";
 
 export default function ExplorePage() {
   const [items, setItems] = useState<ApiPost[]>([]);
   const [signedOut, setSignedOut] = useState(false);
+  const [viewer, setViewer] = useState<{ id: string; role: string } | null>(null);
   const [mineOnly, setMineOnly] = useState(false);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
@@ -56,7 +58,7 @@ export default function ExplorePage() {
     mineRef.current = mine;
     setMineOnly(mine);
     setSearch(initialQ);
-    void fetchOwnProfile().then((result) => setSignedOut(result.signedOut));
+    void fetchOwnProfile().then((result) => { setSignedOut(result.signedOut); if (result.profile) setViewer({ id: result.profile.id, role: result.profile.role }); });
     void load(initialQ);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -123,7 +125,7 @@ export default function ExplorePage() {
           <p className={styles.sub}>
             {mineOnly
               ? "Gigs you have posted on Talaash."
-              : "Real services posted by students and fresh graduates on Talaash."}
+              : "Real gigs posted on Talaash. Gigs matching your skills come first, with the match shown."}
           </p>
           {mineOnly && (
             <p className={styles.sub}>
@@ -197,13 +199,21 @@ export default function ExplorePage() {
                         )}
                       </span>{" "}
                       <Link href={`/u/${author.id}`} className="hover:underline">
-                        {author.name || "Talaash member"}
+                        {(author.role === "Client" && author.company_name) || author.name || "Talaash member"}
                       </Link>
                       {author.verified ? " ✓" : ""}
                       <span style={{ display: "block", fontSize: 12, color: "#9ca3af" }}>
-                        {author.role || "Member"} · New seller — ratings appear after completed orders
+                        {author.role === "Client" ? "Company" : author.role || "Member"} · {gig.application_count} application{gig.application_count === 1 ? "" : "s"}
                       </span>
                     </p>
+                    {gig.match_reason && (
+                      <p style={{ display: "inline-block", marginTop: 8, borderRadius: 999, background: "#d1fae5", color: "#065f46", padding: "4px 10px", fontSize: 12, fontWeight: 700 }}>
+                        ★ {gig.match_reason}
+                      </p>
+                    )}
+                    {gig.skills.length > 0 && (
+                      <p style={{ marginTop: 8, fontSize: 12, color: "#6b7280" }}>{gig.skills.join(" · ")}</p>
+                    )}
                     <div className={styles.priceRow}>
                       <span className={styles.price}>
                         {gig.price !== null ? (
@@ -219,6 +229,18 @@ export default function ExplorePage() {
                       <Link className={`${styles.btn} ${styles.btnGhost}`} href={`/explore/${gig.id}`}>
                         View Details
                       </Link>
+                      <ApplyButton
+                        postId={gig.id}
+                        applied={gig.applied}
+                        applicationCount={gig.application_count}
+                        isOwner={Boolean(viewer && viewer.id === author.id)}
+                        viewerRole={viewer?.role || null}
+                        signedOut={signedOut}
+                        onApplied={() => setItems((current) => current.map((item) => item.id === gig.id ? { ...item, applied: true, application_count: item.application_count + 1 } : item))}
+                        onError={setError}
+                        onNotice={setNotice}
+                        className={styles.btn}
+                      />
                       <button
                         type="button"
                         disabled={savingId === gig.id}

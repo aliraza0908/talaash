@@ -1,7 +1,7 @@
 // Avatar/media uploads go to Cloudinary (already used by the Flutter app:
 // cloud iysyi8as, unsigned preset talaash_unsigned, test upload confirmed
 // 15 Dec 2026). These are public identifiers, not secrets. Override via env.
-import { fetchWithTimeout, validateUploadFile } from "@/lib/client";
+import { compressImage, fetchWithTimeout, validateUploadFile } from "@/lib/client";
 
 const CLOUD = process.env.NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME || "iysyi8as";
 const PRESET = process.env.NEXT_PUBLIC_CLOUDINARY_UPLOAD_PRESET || "talaash_unsigned";
@@ -10,10 +10,12 @@ export async function uploadToCloudinary(
   file: File,
   kind: "media" | "attachment" = "media",
 ): Promise<string> {
-  const invalid = await validateUploadFile(file, kind);
+  // Compress big photos first so a 15 MB phone photo becomes uploadable.
+  const prepared = await compressImage(file);
+  const invalid = await validateUploadFile(prepared, kind);
   if (invalid) throw new Error(invalid);
   const form = new FormData();
-  form.append("file", file);
+  form.append("file", prepared);
   form.append("upload_preset", PRESET);
   form.append("folder", "talaash-web");
   const response = await fetchWithTimeout(`https://api.cloudinary.com/v1_1/${CLOUD}/auto/upload`, { method: "POST", body: form }, 60000);

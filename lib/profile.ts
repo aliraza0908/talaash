@@ -54,6 +54,9 @@ export type ProfileRow = {
   affiliations?: Affiliation[];
   people?: CompanyPerson[];
   roll_number?: string | null;
+  phone?: string | null;
+  show_phone?: boolean;
+  company_status?: string | null;
   student_card_submitted?: boolean;
   student_card_rejection_reason?: string | null;
 };

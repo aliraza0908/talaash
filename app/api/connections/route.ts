@@ -8,8 +8,8 @@ import { verificationGate } from "@/lib/server/student-verification";
 
 async function populatedConnection(id: unknown) {
   return Connection.findById(id)
-    .populate("requesterId", "name role avatarUrl verified email institute studentVerificationMethod studentVerificationStatus")
-    .populate("receiverId", "name role avatarUrl verified email institute studentVerificationMethod studentVerificationStatus")
+    .populate("requesterId", "name role avatarUrl verified institute studentVerificationMethod studentVerificationStatus")
+    .populate("receiverId", "name role avatarUrl verified institute studentVerificationMethod studentVerificationStatus")
     .lean();
 }
 
@@ -22,8 +22,8 @@ export async function GET() {
       $or: [{ requesterId: me.id }, { receiverId: me.id }],
     })
       .sort({ createdAt: -1 })
-      .populate("requesterId", "name role avatarUrl verified email institute studentVerificationMethod studentVerificationStatus")
-      .populate("receiverId", "name role avatarUrl verified email institute studentVerificationMethod studentVerificationStatus")
+      .populate("requesterId", "name role avatarUrl verified institute studentVerificationMethod studentVerificationStatus")
+      .populate("receiverId", "name role avatarUrl verified institute studentVerificationMethod studentVerificationStatus")
       .lean();
     return NextResponse.json({ connections });
   } catch (error) {
@@ -45,7 +45,12 @@ export async function POST(request: Request) {
       );
     }
     await connectDb();
-    const receiver = await User.findById(receiverId).select("banned").lean();
+    const receiver = await User.findById(receiverId).select("banned blockedUsers").lean();
+    const meRow = await User.findById(me.id).select("blockedUsers").lean();
+    if ((receiver?.blockedUsers || []).map(String).includes(me.id) ||
+        (meRow?.blockedUsers || []).map(String).includes(String(receiverId))) {
+      return NextResponse.json({ error: "That person could not be found." }, { status: 404 });
+    }
     if (!receiver || receiver.banned) {
       return NextResponse.json({ error: "That person could not be found." }, { status: 404 });
     }

@@ -4,17 +4,25 @@ import { connectDb } from "@/lib/server/db";
 import { User } from "@/lib/server/models";
 import { issueOtp } from "@/lib/server/otp";
 import { readJson, serverError } from "@/lib/server/http";
-import { LIMITS, cleanSkills, emailError, nameError, normalizeRollNumber, optionalText, passwordError, rollNumberError } from "@/lib/limits";
+import { LIMITS, cleanCgpa, cleanInternships, cleanProjects, cleanSkills, emailError, nameError, normalizeRollNumber, optionalText, passwordError, rollNumberError } from "@/lib/limits";
 import { studentCardUrlError } from "@/lib/server/student-verification";
+import { clientIp, rateLimit } from "@/lib/server/rate-limit";
 import { businessTypeError, degreeError, industryError, instituteError, instituteMismatchError, semesterError } from "@/lib/profile-options";
 
 export async function POST(request: Request) {
   try {
+    const limited = rateLimit(`register:${clientIp(request)}`, 5, 60 * 60 * 1000);
+    if (limited) return limited;
     const body = await readJson(request);
     const name = String(body.name || "").trim();
     const email = String(body.email || "").trim().toLowerCase();
     const password = String(body.password || "");
-    const role = ["Student", "Client", "Professor"].includes(body.role) ? body.role : "Student";
+    // Talaash has exactly two account types: Student and Company
+    // (stored as "Client"). No professor/professional accounts.
+    const role = body.role === "Company" ? "Client" : body.role;
+    if (role !== "Student" && role !== "Client") {
+      return NextResponse.json({ error: "Choose Student or Company to create an account." }, { status: 400 });
+    }
     // Students verify either by university email or by student card.
     const verificationMethod = role === "Student" && body.verification_method === "card" ? "card" : role === "Student" ? "email" : null;
     const invalid = nameError(name) || emailError(email) || passwordError(password);
@@ -56,6 +64,12 @@ export async function POST(request: Request) {
     }
     const { skills, error: skillsInvalid } = cleanSkills(body.skills);
     if (skillsInvalid) return NextResponse.json({ error: skillsInvalid }, { status: 400 });
+    const cgpaResult = role === "Student" ? cleanCgpa(body.cgpa) : { cgpa: null, error: null };
+    if (cgpaResult.error) return NextResponse.json({ error: cgpaResult.error }, { status: 400 });
+    const projectsResult = role === "Student" ? cleanProjects(body.projects) : { projects: [], error: null };
+    if (projectsResult.error) return NextResponse.json({ error: projectsResult.error }, { status: 400 });
+    const internshipsResult = role === "Student" ? cleanInternships(body.internships) : { internships: [], error: null };
+    if (internshipsResult.error) return NextResponse.json({ error: internshipsResult.error }, { status: 400 });
     if (role === "Student" && verificationMethod === "card") {
       if (!cleaned["Institute"] || !cleaned["Degree"] || !cleaned["Semester"]) {
         return NextResponse.json({ error: "Choose your institute, degree and semester for student-card verification." }, { status: 400 });
@@ -82,6 +96,9 @@ export async function POST(request: Request) {
       semester: role === "Client" ? undefined : cleaned["Semester"],
       city: cleaned["City"],
       skills,
+      cgpa: cgpaResult.cgpa,
+      projects: projectsResult.projects,
+      internships: internshipsResult.internships,
       bio: cleaned["Short intro"], workWanted: cleaned["What work do you want?"],
       companyName: role === "Client" ? cleaned["Company name"] : undefined,
       companyType: role === "Client" ? cleaned["Company type"] : undefined,
@@ -95,6 +112,9 @@ export async function POST(request: Request) {
       studentCardSubmittedAt: verificationMethod === "card" ? new Date() : undefined,
       studentCardReviewedAt: undefined,
       studentCardRejectionReason: undefined,
+      companyStatus: role === "Client" ? "pending" : "not_required",
+      companyReviewedAt: undefined,
+      companyRejectionReason: undefined,
     };
     await connectDb();
     const existing = await User.findOne({ email });

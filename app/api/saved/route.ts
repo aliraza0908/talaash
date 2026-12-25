@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { connectDb } from "@/lib/server/db";
-import { Post, SavedPost } from "@/lib/server/models";
+import { Application, Post, SavedPost, User } from "@/lib/server/models";
+import { matchReason, matchedSkills } from "@/lib/server/match";
 import { getAuthUser, readJson, serverError, unauthorized } from "@/lib/server/http";
 import { isValidId, serializePost } from "@/lib/server/serialize";
 
@@ -14,18 +15,34 @@ export async function GET() {
       .populate({
         path: "postId",
         populate: [
-          { path: "authorId", select: "name role avatarUrl verified email institute studentVerificationMethod studentVerificationStatus" },
+          { path: "authorId", select: "name role avatarUrl verified institute companyName studentVerificationMethod studentVerificationStatus" },
           { path: "comments.authorId", select: "name role avatarUrl" },
         ],
       })
       .lean();
+    const live = rows.filter((row: Record<string, any>) => row.postId);
+    const [viewer, myApplications] = await Promise.all([
+      User.findById(me.id).select("skills").lean(),
+      live.length
+        ? Application.find({ applicantId: me.id, postId: { $in: live.map((row: Record<string, any>) => row.postId._id) } }).select("postId").lean()
+        : [],
+    ]);
+    const viewerSkills: string[] = Array.isArray((viewer as { skills?: unknown } | null)?.skills)
+      ? (viewer as { skills: string[] }).skills
+      : [];
+    const appliedIds = new Set((myApplications as { postId: unknown }[]).map((row) => String(row.postId)));
     return NextResponse.json({
-      saved: rows
-        .filter((row: Record<string, any>) => row.postId)
-        .map((row: Record<string, any>) => ({
+      saved: live.map((row: Record<string, any>) => {
+        const matched = matchedSkills(row.postId, viewerSkills);
+        return {
           id: String(row._id),
-          post: serializePost(row.postId, true),
-        })),
+          post: serializePost(row.postId, true, {
+            matched_skills: matched,
+            match_reason: matchReason(matched),
+            applied: appliedIds.has(String(row.postId._id)),
+          }),
+        };
+      }),
     });
   } catch (error) {
     return serverError(error, "GET /api/saved");

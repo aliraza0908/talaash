@@ -6,6 +6,8 @@ import { getAuthUser, readJson, serverError, unauthorized } from "@/lib/server/h
 import { isValidId, serializeAuthor, toIso } from "@/lib/server/serialize";
 import { notify } from "@/lib/server/notify";
 import { deadlineLabel, eligibilityReasons } from "@/lib/opportunities";
+import { companyGateResponse } from "@/lib/server/student-verification";
+import { rateLimit } from "@/lib/server/rate-limit";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -153,6 +155,9 @@ export async function POST(request: Request) {
     // Create: Client (company) or Admin only. Students cannot post opportunities.
     if (!admin && user.role !== "Client")
       return NextResponse.json({ error: "Only company accounts can post opportunities." }, { status: 403 });
+    if (!admin) { const gate = companyGateResponse(user); if (gate) return gate; }
+    const limited = rateLimit(`opp:${me.id}`, 10, 60 * 60 * 1000);
+    if (limited) return limited;
     const type = String(body.type || "");
     if (!["scholarship", "internship", "job", "gig"].includes(type))
       return NextResponse.json({ error: "Choose scholarship, internship, job or gig." }, { status: 400 });

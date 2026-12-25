@@ -77,14 +77,18 @@ type AdminStudentCard = {
   duplicate_roll: boolean;
 };
 
+type AdminCompany = { user_id: string; name: string; email: string | null; company_name: string | null; company_type: string | null; industry: string | null; city: string | null; description: string | null; status: string; rejection_reason: string | null; created_at: string | null };
+type AdminReport = { id: string; target_type: string; target_id: string; reason: string; reporter_name: string | null; reporter_email: string | null; created_at: string | null };
 type AdminData = {
   stats: Stats;
   users: AdminUser[];
   posts: AdminPost[];
   escrows: AdminEscrow[];
   student_cards: AdminStudentCard[];
+  companies: AdminCompany[];
+  reports: AdminReport[];
 };
-type AdminTab = "users" | "cards" | "posts" | "escrow" | "team";
+type AdminTab = "users" | "cards" | "companies" | "reports" | "posts" | "escrow" | "team";
 type LoadState = "loading" | "ready" | "restricted" | "error";
 
 export default function AdminDashboard() {
@@ -123,6 +127,8 @@ export default function AdminDashboard() {
         posts: payload.posts || [],
         escrows: payload.escrows || [],
         student_cards: payload.student_cards || [],
+        companies: payload.companies || [],
+        reports: payload.reports || [],
       });
       setState("ready");
     } catch {
@@ -174,7 +180,27 @@ export default function AdminDashboard() {
     }
   }
 
-  async function deletePost(post: AdminPost) {
+  
+  async function decideCompany(company: AdminCompany, decision: "approved" | "rejected") {
+    let reason = "";
+    if (decision === "rejected") {
+      reason = window.prompt("Reason for rejecting this company page:") || "";
+      if (reason.trim().length < 3) return;
+    }
+    setBusyCardId(company.user_id);
+    try {
+      const response = await fetchWithTimeout("/api/admin", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ company_user_id: company.user_id, company_decision: decision, company_reason: reason }) });
+      if (!response.ok) throw new Error("failed");
+      setData((current) => current ? { ...current, companies: current.companies.map((item) => item.user_id === company.user_id ? { ...item, status: decision, rejection_reason: decision === "rejected" ? reason : null } : item) } : current);
+    } catch { setError("Company decision could not be saved. Try again."); }
+    finally { setBusyCardId(null); }
+  }
+  async function resolveReport(report: AdminReport) {
+    const response = await fetchWithTimeout("/api/admin", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ report_id: report.id }) });
+    if (response.ok) setData((current) => current ? { ...current, reports: current.reports.filter((item) => item.id !== report.id) } : current);
+  }
+
+async function deletePost(post: AdminPost) {
     if (!window.confirm("Delete this post permanently?")) return;
     setError("");
     try {
@@ -366,6 +392,8 @@ export default function AdminDashboard() {
                 [
                   ["users", "Users"],
                   ["cards", `Student cards${data.student_cards.some((c) => c.status === "pending") ? ` (${data.student_cards.filter((c) => c.status === "pending").length})` : ""}`],
+                  ["companies", `Companies${data.companies.some((c) => c.status === "pending") ? ` (${data.companies.filter((c) => c.status === "pending").length})` : ""}`],
+                  ["reports", `Reports${data.reports.length ? ` (${data.reports.length})` : ""}`],
                   ["posts", "Recent posts"],
                   ["escrow", "Escrow payments"],
                   ["team", "Team members"],
@@ -510,6 +538,36 @@ export default function AdminDashboard() {
               </section>
             )}
 
+            {tab === "companies" && (
+              <section className="mt-5 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+                <div className="border-b border-slate-100 p-4"><h2 className="font-display text-lg font-bold">Company approval</h2><p className="text-sm text-slate-500">New company pages wait here. Approve only real businesses; pending companies cannot post opportunities or gigs.</p></div>
+                {data.companies.length === 0 ? <p className="p-6 text-sm text-slate-500">No company applications yet.</p> : <div className="divide-y divide-slate-100">{data.companies.map((company) => (
+                  <div key={company.user_id} className="p-4">
+                    <strong>{company.company_name || company.name}</strong>
+                    <p className="text-sm text-slate-500">{company.email || ""} · {company.company_type || ""} · {company.industry || ""} · {company.city || ""}</p>
+                    {company.description && <p className="mt-1 text-sm text-slate-600">{company.description}</p>}
+                    <p className="mt-1 text-sm font-semibold">Status: {company.status}{company.rejection_reason ? ` — ${company.rejection_reason}` : ""}</p>
+                    <div className="mt-3 flex gap-2">
+                      <button disabled={busyCardId === company.user_id || company.status === "approved"} onClick={() => void decideCompany(company, "approved")} className="rounded-lg bg-emerald-700 px-3 py-2 text-sm font-bold text-white disabled:opacity-50">Approve</button>
+                      <button disabled={busyCardId === company.user_id || company.status === "rejected"} onClick={() => void decideCompany(company, "rejected")} className="rounded-lg border border-rose-200 px-3 py-2 text-sm font-bold text-rose-700 disabled:opacity-50">Reject</button>
+                    </div>
+                  </div>
+                ))}</div>}
+              </section>
+            )}
+            {tab === "reports" && (
+              <section className="mt-5 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+                <div className="border-b border-slate-100 p-4"><h2 className="font-display text-lg font-bold">Reports</h2><p className="text-sm text-slate-500">User and post reports. Ban or delete from Users/Recent posts, then resolve.</p></div>
+                {data.reports.length === 0 ? <p className="p-6 text-sm text-slate-500">No open reports.</p> : <div className="divide-y divide-slate-100">{data.reports.map((report) => (
+                  <div key={report.id} className="p-4">
+                    <strong className="capitalize">{report.target_type} report</strong>
+                    <p className="text-sm text-slate-600">{report.reason}</p>
+                    <p className="text-sm text-slate-500">By {report.reporter_name || "member"} {report.reporter_email ? `(${report.reporter_email})` : ""} · target {report.target_id}</p>
+                    <button onClick={() => void resolveReport(report)} className="mt-2 rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-bold">Resolve</button>
+                  </div>
+                ))}</div>}
+              </section>
+            )}
             {tab === "posts" && (
               <section className="mt-5 space-y-3">
                 {posts.length === 0 ? (

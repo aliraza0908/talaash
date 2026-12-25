@@ -4,6 +4,8 @@ import { useEffect, useState } from "react";
 import { sizedImage } from "@/lib/client";
 import Link from "next/link";
 import { ApiError, apiFetch, normalizePost, type ApiPost } from "@/lib/gigs";
+import ApplyButton from "@/components/ApplyButton";
+import { fetchOwnProfile } from "@/lib/profile";
 import styles from "@/components/gigs/gigs.module.css";
 
 type SavedEntry = { id: string; post: ApiPost };
@@ -25,6 +27,7 @@ export default function SavedPage() {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [removingId, setRemovingId] = useState<string | null>(null);
+  const [viewer, setViewer] = useState<{ id: string; role: string } | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -51,6 +54,7 @@ export default function SavedPage() {
       }
     }
     void load();
+    void fetchOwnProfile().then((result) => { if (result.profile) setViewer({ id: result.profile.id, role: result.profile.role }); });
     return () => {
       cancelled = true;
     };
@@ -141,8 +145,10 @@ export default function SavedPage() {
                           author.name.slice(0, 1) || "?"
                         )}
                       </span>{" "}
-                      {author.name || "Talaash member"}
+                      {(author.role === "Client" && author.company_name) || author.name || "Talaash member"}{author.role === "Client" ? " · Company" : ""}
                     </p>
+                    {item.match_reason && <p style={{ display: "inline-block", borderRadius: 999, background: "#d1fae5", color: "#065f46", padding: "4px 10px", fontSize: 12, fontWeight: 700 }}>★ {item.match_reason}</p>}
+                    {item.skills.length > 0 && <p style={{ marginTop: 8, fontSize: 12, color: "#6b7280" }}>{item.skills.join(" · ")}</p>}
                     {item.price !== null && (
                       <div className={styles.priceRow}>
                         <span className={styles.price}>
@@ -157,6 +163,18 @@ export default function SavedPage() {
                       >
                         View
                       </Link>
+                      {item.post_type !== "post" && (
+                        <ApplyButton
+                          postId={item.id}
+                          applied={item.applied}
+                          isOwner={Boolean(viewer && viewer.id === author.id)}
+                          viewerRole={viewer?.role || null}
+                          onApplied={() => setItems((current) => current.map((entry) => entry.post.id === item.id ? { ...entry, post: { ...entry.post, applied: true } } : entry))}
+                          onError={setError}
+                          onNotice={setNotice}
+                          className={styles.btn}
+                        />
+                      )}
                       <button
                         type="button"
                         disabled={removingId === item.id}

@@ -30,6 +30,7 @@ export function serializeAuthor(user: AnyDoc) {
     id: String(user._id),
     name: user.name || "Talaash member",
     role: user.role || "Student",
+    company_name: user.companyName || null,
     avatar_url: user.avatarUrl || null,
     verified: isTrusted(user),
     verification_badge: studentVerification(user).badge,
@@ -46,7 +47,14 @@ export function serializeCommentAuthor(user: AnyDoc) {
  * Serialize a lean Post doc. Requires authorId and comments.authorId to be
  * populated. `saved` is the signed-in user's saved flag for this post.
  */
-export function serializePost(post: AnyDoc, saved = false) {
+export type SerializePostExtra = {
+  matched_skills?: string[];
+  match_reason?: string | null;
+  applied?: boolean;
+  application_count?: number;
+};
+
+export function serializePost(post: AnyDoc, saved = false, extra: SerializePostExtra = {}) {
   if (!post) return null;
   return {
     id: String(post._id),
@@ -78,6 +86,11 @@ export function serializePost(post: AnyDoc, saved = false) {
           created_at: iso(comment?.createdAt),
         }))
       : [],
+    skills: Array.isArray(post.skills) ? post.skills.filter((s: AnyDoc) => typeof s === "string") : [],
+    matched_skills: extra.matched_skills || [],
+    match_reason: extra.match_reason || null,
+    applied: Boolean(extra.applied),
+    application_count: typeof extra.application_count === "number" ? extra.application_count : 0,
     created_at: iso(post.createdAt),
     saved: Boolean(saved),
   };

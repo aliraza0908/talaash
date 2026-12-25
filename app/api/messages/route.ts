@@ -59,6 +59,9 @@ export async function POST(request: Request) {
     const me = await getAuthUser();
     if (!me) return unauthorized();
     const gate = await verificationGate(me.id); if (gate) return gate;
+    const { rateLimit } = await import("@/lib/server/rate-limit");
+    const limited = rateLimit(`msg:${me.id}`, 60, 60 * 60 * 1000);
+    if (limited) return limited;
     const body = await readJson(request);
     const text = String(body.body || "").trim();
     const rawAttachment =
@@ -132,6 +135,17 @@ export async function POST(request: Request) {
       }
     }
 
+    // Block check both ways, silent refusal.
+    const [meRow, receiverRow] = await Promise.all([
+      User.findById(me.id).select("blockedUsers").lean(),
+      User.findById(receiverId).select("blockedUsers banned").lean(),
+    ]);
+    const blockedEither =
+      (meRow?.blockedUsers || []).map(String).includes(receiverId) ||
+      (receiverRow?.blockedUsers || []).map(String).includes(me.id);
+    if (blockedEither || receiverRow?.banned) {
+      return NextResponse.json({ error: "That person could not be found." }, { status: 404 });
+    }
     const duplicate = await Message.findOne({
       conversationId: conversation._id, senderId: me.id, body: text,
       attachmentUrl: attachment?.url || null,
