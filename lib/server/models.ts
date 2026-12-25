@@ -6,6 +6,12 @@ const userSchema = new Schema({
   email: { type: String, required: true, unique: true, lowercase: true, index: true, maxlength: LIMITS.email },
   passwordHash: { type: String, required: true },
   role: { type: String, enum: ["Student", "Client", "Professor", "Admin"], default: "Student", index: true },
+  // Admin management: baseRole is restored when admin access is revoked.
+  baseRole: { type: String, enum: ["Student", "Client", "Professor", null], default: null },
+  adminLevel: { type: String, enum: ["super", "admin", null], default: null, index: true },
+  adminPermissions: { type: [{ type: String, maxlength: 40 }], default: [] },
+  adminAddedBy: { type: Schema.Types.ObjectId, ref: "User" },
+  adminAddedAt: { type: Date, default: null },
   emailVerified: { type: Date, default: null },
   institute: { type: String, maxlength: LIMITS.institute },
   instituteKey: { type: String, maxlength: LIMITS.institute },
