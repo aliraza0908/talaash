@@ -70,7 +70,7 @@ export async function validateUploadFile(
   if (isImage && file.size > IMAGE_MAX_BYTES) return "Each photo must be 5 MB or smaller.";
   if (isVideo && file.size > VIDEO_MAX_BYTES) return "Each video must be 50 MB or smaller.";
   if (file.size === 0) return "That file is empty or corrupted. Please choose another.";
-  if (isImage) {
+  if (isImage && typeof createImageBitmap === "function") {
     try {
       const bitmap = await createImageBitmap(file);
       bitmap.close();

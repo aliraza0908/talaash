@@ -461,7 +461,7 @@ function Avatar({ person }: { person: Person | null | undefined }) {
     <div className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-emerald-100 text-sm font-bold text-emerald-800">
       {person?.avatar_url ? (
         // eslint-disable-next-line @next/next/no-img-element
-        <img src={sizedImage(person.avatar_url, 80)} width={40} height={40} loading="lazy" alt="" className="h-full w-full object-cover" />
+        <img onError={(event) => { event.currentTarget.style.display = "none"; }} src={sizedImage(person.avatar_url, 80)} width={40} height={40} loading="lazy" alt="" className="h-full w-full object-cover" />
       ) : (
         person?.name?.slice(0, 1) || <UserRound className="h-4 w-4" />
       )}

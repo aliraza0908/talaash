@@ -176,7 +176,7 @@ export default function GigDetailPage({ params }: { params: { id: string } }) {
         <div className={styles.detailBox}>
           {image && (
             // eslint-disable-next-line @next/next/no-img-element
-            <img className={styles.heroImg} src={sizedImage(image, 1200)} alt={gig.title || "Gig"} loading="lazy" />
+            <img onError={(event) => { event.currentTarget.style.display = "none"; }} className={styles.heroImg} src={sizedImage(image, 1200)} alt={gig.title || "Gig"} loading="lazy" />
           )}
           {video && <video className={styles.heroImg} src={video} controls />}
           <h1>{gig.title || "Untitled gig"}</h1>
@@ -184,7 +184,7 @@ export default function GigDetailPage({ params }: { params: { id: string } }) {
             <span className={styles.avatar}>
               {author?.avatar_url ? (
                 // eslint-disable-next-line @next/next/no-img-element
-                <img src={sizedImage(author.avatar_url, 80)} width={40} height={40} loading="lazy" alt="" style={{ width: "100%", height: "100%", objectFit: "cover", borderRadius: "inherit" }} />
+                <img onError={(event) => { event.currentTarget.style.display = "none"; }} src={sizedImage(author.avatar_url, 80)} width={40} height={40} loading="lazy" alt="" style={{ width: "100%", height: "100%", objectFit: "cover", borderRadius: "inherit" }} />
               ) : (
                 author?.name?.slice(0, 1) || "?"
               )}

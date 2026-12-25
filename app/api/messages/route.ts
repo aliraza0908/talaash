@@ -103,6 +103,16 @@ export async function POST(request: Request) {
       }
     }
 
+    const duplicate = await Message.findOne({
+      conversationId: conversation._id, senderId: me.id, body: text,
+      createdAt: { $gte: new Date(Date.now() - 10000) },
+    }).sort({ createdAt: -1 }).lean();
+    if (duplicate) {
+      return NextResponse.json(
+        { message: serializeMessage(duplicate), conversation_id: String(conversation._id), duplicate: true },
+        { status: 200 },
+      );
+    }
     const message = await Message.create({
       conversationId: conversation._id,
       senderId: me.id,

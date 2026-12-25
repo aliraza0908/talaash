@@ -109,6 +109,18 @@ export async function POST(request: Request) {
     }
 
     await connectDb();
+    // Idempotency: a double-click / retry of the same post within
+    // 15 seconds returns the existing post instead of a duplicate.
+    const duplicate = await Post.findOne({
+      authorId: me.id, postType, title: title || undefined, body: text,
+      createdAt: { $gte: new Date(Date.now() - 15000) },
+    }).sort({ createdAt: -1 }).lean();
+    if (duplicate) {
+      const existing = await Post.findById(duplicate._id)
+        .populate("authorId", "name role avatarUrl verified")
+        .populate("comments.authorId", "name role avatarUrl").lean();
+      return NextResponse.json({ post: serializePost(existing, false), duplicate: true }, { status: 200 });
+    }
     const created = await Post.create({
       authorId: me.id,
       postType,

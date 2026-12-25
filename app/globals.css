@@ -37,3 +37,7 @@ button, input, textarea { font: inherit; }
   .scroll-badge-spin,
   .typewriter-caret { animation: none; }
 }
+/* QA: visible keyboard focus everywhere, images never overflow */
+:focus-visible { outline: 3px solid #756548; outline-offset: 2px; border-radius: 4px; }
+img { max-width: 100%; }
+@media (prefers-reduced-motion: reduce) { * { animation-duration: .01ms !important; transition-duration: .01ms !important; } }

@@ -530,7 +530,7 @@ function ProfileCard({ profile, signedOut }: { profile: ProfileRow | null; signe
         <div className="-mt-9 flex h-[72px] w-[72px] items-center justify-center overflow-hidden rounded-2xl border-4 border-white bg-primarySoft text-2xl font-bold text-primary shadow-sm">
           {profile?.avatar_url ? (
             // eslint-disable-next-line @next/next/no-img-element
-            <img src={sizedImage(profile.avatar_url, 96)} width={48} height={48} loading="lazy" alt="" className="h-full w-full object-cover" />
+            <img onError={(event) => { event.currentTarget.style.display = "none"; }} src={sizedImage(profile.avatar_url, 96)} width={48} height={48} loading="lazy" alt="" className="h-full w-full object-cover" />
           ) : (
             profile?.name?.slice(0, 1) || "?"
           )}
@@ -836,7 +836,7 @@ function PostCard({
               <video key={media.url} src={media.url} controls className="max-h-96 w-full bg-slate-900 object-contain" />
             ) : (
               // eslint-disable-next-line @next/next/no-img-element
-              <img key={media.url} src={sizedImage(media.url, 900)} loading="lazy" alt={media.name || "Post media"} className="max-h-96 w-full object-cover" />
+              <img onError={(event) => { event.currentTarget.style.display = "none"; }} key={media.url} src={sizedImage(media.url, 900)} loading="lazy" alt={media.name || "Post media"} className="max-h-96 w-full object-cover" />
             )
           )}
         </div>
@@ -933,7 +933,7 @@ function Avatar({ author }: { author: Author | ProfileRow | null | undefined }) 
     <div className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-emerald-100 text-sm font-bold text-emerald-800">
       {author?.avatar_url ? (
         // eslint-disable-next-line @next/next/no-img-element
-        <img src={sizedImage(author.avatar_url, 80)} width={40} height={40} loading="lazy" alt="" className="h-full w-full object-cover" />
+        <img onError={(event) => { event.currentTarget.style.display = "none"; }} src={sizedImage(author.avatar_url, 80)} width={40} height={40} loading="lazy" alt="" className="h-full w-full object-cover" />
       ) : (
         author?.name?.slice(0, 1) || "?"
       )}
@@ -990,8 +990,17 @@ function PostComposer({
     setFiles(selected);
   }
 
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => { if (event.key === "Escape") onClose(); };
+    document.addEventListener("keydown", onKey);
+    const previous = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => { document.removeEventListener("keydown", onKey); document.body.style.overflow = previous; };
+  }, [onClose]);
+
   async function submit(event: FormEvent) {
     event.preventDefault();
+    if (saving) return;
     setError("");
     if (!body.trim() || (postType !== "post" && !title.trim())) {
       setError("Add the content and a title for this post type.");
@@ -1054,7 +1063,7 @@ function PostComposer({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/60 p-0 sm:items-center sm:p-4">
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/60 p-0 sm:items-center sm:p-4" onClick={(event) => { if (event.target === event.currentTarget) onClose(); }} role="dialog" aria-modal="true" aria-label="Create post">
       <motion.form
         initial={{ opacity: 0, y: 20 }}
         animate={{ opacity: 1, y: 0 }}

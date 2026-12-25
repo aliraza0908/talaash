@@ -395,7 +395,7 @@ function PersonCard({ person, children }: { person: Person | null | undefined; c
       <div className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-[#eff0df] font-bold text-[#756548]">
         {person?.avatar_url ? (
           // eslint-disable-next-line @next/next/no-img-element
-          <img src={sizedImage(person.avatar_url, 96)} width={48} height={48} loading="lazy" alt="" className="h-full w-full object-cover" />
+          <img onError={(event) => { event.currentTarget.style.display = "none"; }} src={sizedImage(person.avatar_url, 96)} width={48} height={48} loading="lazy" alt="" className="h-full w-full object-cover" />
         ) : (
           person?.name?.slice(0, 1) || <UserPlus className="h-4 w-4" />
         )}

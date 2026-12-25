@@ -23,6 +23,14 @@ export async function POST(request: Request, { params }: { params: { id: string 
     const post = await Post.findById(params.id);
     if (!post) return NextResponse.json({ error: "Post not found." }, { status: 404 });
 
+    const recentDuplicate = post.comments.some(
+      (c: { authorId: unknown; body?: string; createdAt?: Date }) =>
+        String(c.authorId) === me.id && c.body === text &&
+        c.createdAt && Date.now() - new Date(c.createdAt).getTime() < 10000,
+    );
+    if (recentDuplicate) {
+      return NextResponse.json({ error: "That comment was just posted." }, { status: 409 });
+    }
     post.comments.push({ authorId: me.id, body: text, createdAt: new Date() });
     await post.save();
     const saved = post.comments[post.comments.length - 1];
