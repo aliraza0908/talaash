@@ -47,8 +47,27 @@ type AdminPost = {
   created_at?: string | null;
 };
 
-type AdminData = { stats: Stats; users: AdminUser[]; posts: AdminPost[] };
-type AdminTab = "users" | "posts" | "team";
+type AdminEscrow = {
+  id: string;
+  post_title: string | null;
+  buyer_name: string | null;
+  seller_name: string | null;
+  amount_pkr: number;
+  method: string;
+  payer_number: string;
+  tid: string;
+  status: string;
+  admin_note: string | null;
+  created_at: string | null;
+};
+
+type AdminData = {
+  stats: Stats;
+  users: AdminUser[];
+  posts: AdminPost[];
+  escrows: AdminEscrow[];
+};
+type AdminTab = "users" | "posts" | "escrow" | "team";
 type LoadState = "loading" | "ready" | "restricted" | "error";
 
 export default function AdminDashboard() {
@@ -58,6 +77,7 @@ export default function AdminDashboard() {
   const [error, setError] = useState("");
   const [query, setQuery] = useState("");
   const [busyUserId, setBusyUserId] = useState<string | null>(null);
+  const [busyEscrowId, setBusyEscrowId] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setState("loading");
@@ -83,6 +103,7 @@ export default function AdminDashboard() {
         stats: payload.stats,
         users: payload.users || [],
         posts: payload.posts || [],
+        escrows: payload.escrows || [],
       });
       setState("ready");
     } catch {
@@ -131,6 +152,74 @@ export default function AdminDashboard() {
       setError("That change could not be saved. Check your connection and try again.");
     } finally {
       setBusyUserId(null);
+    }
+  }
+
+  async function deletePost(post: AdminPost) {
+    if (!window.confirm("Delete this post permanently?")) return;
+    setError("");
+    try {
+      const response = await fetchWithTimeout(`/api/posts/${post.id}`, {
+        method: "DELETE",
+      });
+      const payload = (await response.json().catch(() => null)) as {
+        error?: string;
+      } | null;
+      if (!response.ok) {
+        setError(payload?.error || `Delete failed (HTTP ${response.status}).`);
+        return;
+      }
+      setData((current) =>
+        current
+          ? { ...current, posts: current.posts.filter((item) => item.id !== post.id) }
+          : current
+      );
+    } catch {
+      setError("Delete failed. Check your connection and try again.");
+    }
+  }
+
+  async function updateEscrow(order: AdminEscrow, status: string) {
+    const note =
+      status === "rejected"
+        ? window.prompt("Reason shown to the buyer (optional):") || ""
+        : "";
+    setBusyEscrowId(order.id);
+    setError("");
+    try {
+      const response = await fetchWithTimeout("/api/admin", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          escrow_id: order.id,
+          escrow_status: status,
+          admin_note: note,
+        }),
+      });
+      const payload = (await response.json().catch(() => null)) as {
+        error?: string;
+      } | null;
+      if (!response.ok) {
+        setError(
+          payload?.error ||
+            `That payment update failed (HTTP ${response.status}).`,
+        );
+        return;
+      }
+      setData((current) =>
+        current
+          ? {
+              ...current,
+              escrows: current.escrows.map((item) =>
+                item.id === order.id ? { ...item, status } : item
+              ),
+            }
+          : current
+      );
+    } catch {
+      setError("That payment update failed. Check your connection and try again.");
+    } finally {
+      setBusyEscrowId(null);
     }
   }
 
@@ -245,6 +334,7 @@ export default function AdminDashboard() {
                 [
                   ["users", "Users"],
                   ["posts", "Recent posts"],
+                  ["escrow", "Escrow payments"],
                   ["team", "Team members"],
                 ] as [AdminTab, string][]
               ).map(([value, label]) => (
@@ -392,13 +482,109 @@ export default function AdminDashboard() {
                           ? ` · ${formatDate(post.created_at)}`
                           : ""}
                       </p>
+                      <button
+                        onClick={() => void deletePost(post)}
+                        className="mt-3 rounded-lg border border-rose-200 px-3 py-1.5 text-sm font-bold text-rose-700 hover:bg-rose-50"
+                      >
+                        Delete post
+                      </button>
                     </article>
                   ))
                 )}
               </section>
             )}
 
-            {tab === "team" && (
+                        {tab === "escrow" && (
+              <section className="mt-5 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+                <div className="border-b border-slate-100 p-4">
+                  <h2 className="font-display text-lg font-bold">
+                    JazzCash / Easypaisa TID queue
+                  </h2>
+                  <p className="text-sm text-slate-500">
+                    Verify each TID against the escrow account before marking
+                    it funded. Release only after delivery is confirmed.
+                  </p>
+                </div>
+                {(data.escrows || []).length === 0 ? (
+                  <p className="p-6 text-sm text-slate-500">
+                    No escrow payments yet. When a buyer submits a TID it
+                    will appear here.
+                  </p>
+                ) : (
+                  <div className="divide-y divide-slate-100">
+                    {data.escrows.map((order) => (
+                      <div key={order.id} className="p-4">
+                        <div className="flex flex-wrap items-start justify-between gap-3">
+                          <div>
+                            <strong>
+                              PKR {order.amount_pkr.toLocaleString("en-US")} ·{" "}
+                              {order.method === "jazzcash"
+                                ? "JazzCash"
+                                : "Easypaisa"}
+                            </strong>
+                            <p className="text-sm text-slate-500">
+                              {order.post_title || "Gig"} · Buyer{" "}
+                              {order.buyer_name || "unknown"} → Seller{" "}
+                              {order.seller_name || "unknown"}
+                            </p>
+                            <p className="text-sm text-slate-500">
+                              TID {order.tid} · Paid from {order.payer_number}
+                              {order.created_at
+                                ? ` · ${formatDate(order.created_at)}`
+                                : ""}
+                            </p>
+                            <p className="mt-1 text-sm font-semibold">
+                              Status: {order.status.replace(/_/g, " ")}
+                              {order.admin_note ? ` — ${order.admin_note}` : ""}
+                            </p>
+                          </div>
+                          <div className="flex flex-wrap gap-2">
+                            {order.status === "pending_verification" && (
+                              <>
+                                <button
+                                  disabled={busyEscrowId === order.id}
+                                  onClick={() => void updateEscrow(order, "funded")}
+                                  className="rounded-lg bg-emerald-700 px-3 py-2 text-sm font-bold text-white disabled:opacity-50"
+                                >
+                                  Verify &amp; fund
+                                </button>
+                                <button
+                                  disabled={busyEscrowId === order.id}
+                                  onClick={() => void updateEscrow(order, "rejected")}
+                                  className="rounded-lg border border-rose-200 px-3 py-2 text-sm font-bold text-rose-700 disabled:opacity-50"
+                                >
+                                  Reject
+                                </button>
+                              </>
+                            )}
+                            {order.status === "funded" && (
+                              <>
+                                <button
+                                  disabled={busyEscrowId === order.id}
+                                  onClick={() => void updateEscrow(order, "released")}
+                                  className="rounded-lg bg-emerald-700 px-3 py-2 text-sm font-bold text-white disabled:opacity-50"
+                                >
+                                  Release to seller
+                                </button>
+                                <button
+                                  disabled={busyEscrowId === order.id}
+                                  onClick={() => void updateEscrow(order, "refunded")}
+                                  className="rounded-lg border border-slate-300 px-3 py-2 text-sm font-bold text-slate-700 disabled:opacity-50"
+                                >
+                                  Refund buyer
+                                </button>
+                              </>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </section>
+            )}
+
+{tab === "team" && (
               <section className="mt-5 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
                 <h2 className="font-display text-xl font-bold">Team members</h2>
                 <p className="mt-2 text-sm text-slate-500">

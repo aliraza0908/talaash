@@ -3,6 +3,7 @@ import Credentials from "next-auth/providers/credentials";
 import bcrypt from "bcryptjs";
 import { connectDb } from "@/lib/server/db";
 import { User } from "@/lib/server/models";
+import { ensureAdmin } from "@/lib/server/admin";
 
 // Auth.js (NextAuth v5) credentials auth on MongoDB.
 // A user can only sign in after email OTP verification (emailVerified set).
@@ -22,6 +23,8 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         if (!user.emailVerified) throw new Error("EMAIL_NOT_VERIFIED");
         const ok = await bcrypt.compare(password, user.passwordHash);
         if (!ok) return null;
+        // ADMIN_EMAIL match -> admin, no manual database edit needed.
+        await ensureAdmin(user);
         return { id: String(user._id), name: user.name, email: user.email, image: user.avatarUrl || null, role: user.role };
       },
     }),

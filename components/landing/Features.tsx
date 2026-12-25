@@ -10,6 +10,11 @@ import {
   Users,
 } from "lucide-react";
 import Link from "next/link";
+import { useEffect, useState } from "react";
+import {
+  ESCROW_ACCOUNT_TITLE,
+  ESCROW_NUMBER_DISPLAY,
+} from "@/lib/payment";
 import DragWheel, { type WheelCard } from "./DragWheel";
 import { CountUp, Reveal } from "./motion";
 
@@ -37,8 +42,8 @@ const wheelCards: WheelCard[] = [
   },
   {
     number: "04",
-    title: "Secure payments",
-    text: "Clear, simple payment flows for every project.",
+    title: "JazzCash & Easypaisa escrow",
+    text: "Pay into escrow, submit your TID, and an admin verifies it before work starts.",
     icon: <CreditCard className="h-5 w-5" />,
     theme: "plum",
   },
@@ -58,7 +63,32 @@ const wheelCards: WheelCard[] = [
   },
 ];
 
+type LiveStats = {
+  verified_members: number;
+  students: number;
+  gigs_projects: number;
+  skills_listed: number;
+};
+
 export default function Features() {
+  // Real counters from /api/stats. Until they load — or if the database
+  // is unreachable — the stats row stays hidden. No invented numbers.
+  const [stats, setStats] = useState<LiveStats | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/api/stats")
+      .then((response) => (response.ok ? response.json() : null))
+      .then((payload) => {
+        if (!cancelled && payload && typeof payload.verified_members === "number") {
+          setStats(payload as LiveStats);
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   return (
     <>
       {/* Why Talaash — draggable arc wheel, light and friendly (mix) */}
@@ -90,11 +120,71 @@ export default function Features() {
       {/* Stats + audience on soft cream (mix) */}
       <section className="relative z-10 border-t border-plum/[0.07] bg-cream">
         <div className="mx-auto max-w-7xl px-5 py-16 sm:px-8 lg:px-10 lg:py-20">
-          <div className="grid gap-8 sm:grid-cols-3">
-            <Stat value="2,400+" label="people finding their room" delay={0} />
-            <Stat value="186" label="projects moving forward" delay={0.1} />
-            <Stat value="94%" label="feel more confident sharing" delay={0.2} />
-          </div>
+          {stats && (
+            <>
+              <p className="text-xs font-bold uppercase tracking-[.2em] text-sage">
+                Live on Talaash today
+              </p>
+              <div className="mt-6 grid gap-8 sm:grid-cols-3">
+                <Stat
+                  value={String(stats.verified_members)}
+                  label={
+                    stats.verified_members === 1
+                      ? "verified member so far — the room is just opening"
+                      : "verified members so far"
+                  }
+                  delay={0}
+                />
+                <Stat
+                  value={String(stats.gigs_projects)}
+                  label="gigs, projects and requests posted"
+                  delay={0.1}
+                />
+                <Stat
+                  value={String(stats.skills_listed)}
+                  label="different skills listed by members"
+                  delay={0.2}
+                />
+              </div>
+              <p className="mt-4 text-sm text-plum/50">
+                These numbers come straight from Talaash and update as
+                members join, post gigs and add skills. No inflated counts.
+              </p>
+            </>
+          )}
+
+          <Reveal className="mt-14">
+            <div className="overflow-hidden rounded-[1.75rem] bg-plum p-7 text-cream shadow-soft sm:p-8">
+              <p className="text-xs font-bold uppercase tracking-[.2em] text-sageLight">
+                Payments on Talaash
+              </p>
+              <h2 className="mt-3 font-display text-2xl font-bold sm:text-3xl">
+                JazzCash &amp; Easypaisa escrow
+              </h2>
+              <div className="mt-6 grid gap-5 text-sm leading-6 text-cream/80 sm:grid-cols-3">
+                <p>
+                  <strong className="block text-cream">1. Pay into escrow</strong>
+                  Send the agreed amount by JazzCash or Easypaisa to{" "}
+                  {ESCROW_NUMBER_DISPLAY} ({ESCROW_ACCOUNT_TITLE}).
+                </p>
+                <p>
+                  <strong className="block text-cream">2. Submit your TID</strong>
+                  On the gig page, enter the amount, your number and the
+                  Transaction ID from your receipt.
+                </p>
+                <p>
+                  <strong className="block text-cream">3. Admin verifies</strong>
+                  Talaash checks the payment and holds it in escrow. It is
+                  released to the seller after delivery, or refunded if the
+                  work does not happen.
+                </p>
+              </div>
+              <p className="mt-5 text-sm text-cream/60">
+                This is manual escrow with admin verification — the same
+                system as the Talaash app. Card checkout is not available yet.
+              </p>
+            </div>
+          </Reveal>
 
           <div className="mt-14 grid gap-5 sm:grid-cols-2">
             <Reveal>

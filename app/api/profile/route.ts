@@ -3,6 +3,7 @@ import { connectDb } from "@/lib/server/db";
 import { User } from "@/lib/server/models";
 import { getAuthUser, readJson, serverError, unauthorized } from "@/lib/server/http";
 import { isValidId } from "@/lib/server/serialize";
+import { ensureAdmin, isAdminEmail } from "@/lib/server/admin";
 import { LIMITS, cleanSkills, nameError, textError } from "@/lib/limits";
 import { degreeError, instituteError, instituteMatchesEmail, instituteMismatchError, semesterError } from "@/lib/profile-options";
 
@@ -22,6 +23,7 @@ function publicProfile(user: Record<string, unknown>, includeEmail: boolean) {
     work_wanted: user.workWanted || null,
     avatar_url: user.avatarUrl || null,
     verified: Boolean(user.verified),
+    is_admin: user.role === "Admin" || isAdminEmail(user.email),
     // Honest check only: the account email domain matches the institute.
     institute_verified: instituteMatchesEmail(String(user.institute || ""), String(user.email || "")),
   };
@@ -38,6 +40,7 @@ export async function GET(request: Request) {
     await connectDb();
     const user = await User.findById(viewedId).lean();
     if (!user) return NextResponse.json({ error: "Profile not found." }, { status: 404 });
+    if (viewedId === me.id) await ensureAdmin(user as { _id: unknown; email?: unknown; role?: unknown; banned?: unknown });
     return NextResponse.json({
       profile: publicProfile(user as Record<string, unknown>, viewedId === me.id),
     });

@@ -3,6 +3,7 @@ import { connectDb } from "@/lib/server/db";
 import { Post, SavedPost, User } from "@/lib/server/models";
 import { getAuthUser, serverError, unauthorized } from "@/lib/server/http";
 import { isValidId } from "@/lib/server/serialize";
+import { ensureAdmin } from "@/lib/server/admin";
 
 export async function DELETE(_request: Request, { params }: { params: { id: string } }) {
   try {
@@ -18,8 +19,8 @@ export async function DELETE(_request: Request, { params }: { params: { id: stri
     const isOwner = String(post.authorId) === me.id;
     if (!isOwner) {
       // Check the live DB role, not just the (possibly stale) JWT claim.
-      const actor = await User.findById(me.id).select("role banned").lean();
-      if (!actor || actor.role !== "Admin" || actor.banned) {
+      const actor = await User.findById(me.id).select("role banned email").lean();
+      if (!actor || !(await ensureAdmin(actor))) {
         return NextResponse.json(
           { error: "Only the author or an admin can delete this post." },
           { status: 403 },

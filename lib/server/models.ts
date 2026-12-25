@@ -71,6 +71,23 @@ const savedPostSchema = new Schema({
 }, { timestamps: true });
 savedPostSchema.index({ userId: 1, postId: 1 }, { unique: true });
 
+const escrowSchema = new Schema({
+  postId: { type: Schema.Types.ObjectId, ref: "Post", required: true, index: true },
+  buyerId: { type: Schema.Types.ObjectId, ref: "User", required: true, index: true },
+  sellerId: { type: Schema.Types.ObjectId, ref: "User", required: true, index: true },
+  amountPkr: { type: Number, required: true, min: 1, max: LIMITS.priceMax },
+  method: { type: String, enum: ["jazzcash", "easypaisa"], required: true },
+  payerNumber: { type: String, required: true, maxlength: 15 },
+  tid: { type: String, required: true, unique: true, maxlength: 30 },
+  status: {
+    type: String,
+    enum: ["pending_verification", "funded", "released", "refunded", "rejected"],
+    default: "pending_verification",
+    index: true,
+  },
+  adminNote: { type: String, maxlength: 500 },
+}, { timestamps: true });
+
 export const User = models.User || model("User", userSchema);
 export const OtpCode = models.OtpCode || model("OtpCode", otpSchema);
 export const Post = models.Post || model("Post", postSchema);
@@ -79,3 +96,4 @@ export const Conversation = models.Conversation || model("Conversation", convers
 export const Message = models.Message || model("Message", messageSchema);
 export const Notification = models.Notification || model("Notification", notificationSchema);
 export const SavedPost = models.SavedPost || model("SavedPost", savedPostSchema);
+export const EscrowOrder = models.EscrowOrder || model("EscrowOrder", escrowSchema);

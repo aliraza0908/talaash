@@ -13,6 +13,13 @@ import {
   type ApiPost,
 } from "@/lib/gigs";
 import { fetchOwnProfile } from "@/lib/profile";
+import {
+  ESCROW_ACCOUNT_TITLE,
+  ESCROW_NUMBER_DISPLAY,
+  ESCROW_STATUS_LABELS,
+  PAYMENT_METHODS,
+  paymentMethodLabel,
+} from "@/lib/payment";
 import styles from "@/components/gigs/gigs.module.css";
 
 // NOTE: there is no GET /api/posts/[id] in the contract, so the detail page
@@ -29,6 +36,13 @@ export default function GigDetailPage({ params }: { params: { id: string } }) {
   const [comment, setComment] = useState("");
   const [busy, setBusy] = useState("");
   const [notFound, setNotFound] = useState(false);
+  const [escrowAmount, setEscrowAmount] = useState("");
+  const [escrowMethod, setEscrowMethod] = useState("jazzcash");
+  const [escrowNumber, setEscrowNumber] = useState("");
+  const [escrowTid, setEscrowTid] = useState("");
+  const [myEscrows, setMyEscrows] = useState<
+    { id: string; amount_pkr: number; method: string; status: string }[]
+  >([]);
 
   useEffect(() => {
     let cancelled = false;
@@ -60,6 +74,18 @@ export default function GigDetailPage({ params }: { params: { id: string } }) {
       setGig(found);
       setNotFound(!found);
       setLoading(false);
+      if (found && profileResult.profile?.id) {
+        try {
+          const payload = await apiFetch<{ escrows?: any[] }>("/api/escrow");
+          if (!cancelled && Array.isArray(payload.escrows)) {
+            setMyEscrows(
+              payload.escrows.filter((row) => row.post_id === found.id),
+            );
+          }
+        } catch {
+          // Payment history is extra context; the form still works.
+        }
+      }
     }
     void load();
     return () => {
@@ -134,6 +160,40 @@ export default function GigDetailPage({ params }: { params: { id: string } }) {
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) setSignedOut(true);
       setError(`Comment failed. ${err instanceof Error ? err.message : "Please try again."}`);
+    } finally {
+      setBusy("");
+    }
+  }
+
+  async function submitEscrow(event: FormEvent) {
+    event.preventDefault();
+    if (!gig || busy || !requireSignIn("fund escrow")) return;
+    setBusy("escrow");
+    setError("");
+    setNotice("");
+    try {
+      const payload = await apiFetch<{ escrow?: any }>("/api/escrow", {
+        method: "POST",
+        body: JSON.stringify({
+          post_id: gig.id,
+          amount_pkr: Number(escrowAmount),
+          method: escrowMethod,
+          payer_number: escrowNumber,
+          tid: escrowTid.trim(),
+        }),
+      });
+      if (payload.escrow) {
+        setMyEscrows((rows) => [payload.escrow, ...rows]);
+      }
+      setEscrowTid("");
+      setNotice(
+        "Payment submitted. A Talaash admin will verify your TID before the escrow is marked funded.",
+      );
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) setSignedOut(true);
+      setError(
+        `Payment could not be submitted. ${err instanceof Error ? err.message : "Please try again."}`,
+      );
     } finally {
       setBusy("");
     }
@@ -248,6 +308,117 @@ export default function GigDetailPage({ params }: { params: { id: string } }) {
               {busy === "save" ? "Saving..." : gig.saved ? "★ Saved" : "☆ Save Gig"}
             </button>
           </div>
+
+          {author && author.id !== userId && gig.post_type !== "post" && (
+            <section
+              aria-label="Pay with escrow"
+              style={{
+                marginTop: 32,
+                border: "1px solid #e5e7eb",
+                borderRadius: 16,
+                padding: 20,
+                background: "#fbfaf7",
+              }}
+            >
+              <h2 style={{ marginTop: 0 }}>Pay safely with escrow</h2>
+              <p className={styles.desc}>
+                Agree the price with the seller first. Then send it by
+                JazzCash or Easypaisa to <strong>{ESCROW_NUMBER_DISPLAY}</strong>{" "}
+                ({ESCROW_ACCOUNT_TITLE}) and submit your Transaction ID
+                below. A Talaash admin verifies the payment and holds it in
+                escrow until the work is delivered. Card checkout is not
+                available yet.
+              </p>
+              {myEscrows.length > 0 && (
+                <ul className={styles.desc}>
+                  {myEscrows.map((row) => (
+                    <li key={row.id}>
+                      PKR {row.amount_pkr.toLocaleString("en-US")} via{" "}
+                      {paymentMethodLabel(row.method)} —{" "}
+                      <strong>
+                        {ESCROW_STATUS_LABELS[row.status] || row.status}
+                      </strong>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {signedOut ? (
+                <p className={styles.empty}>
+                  Sign in to fund escrow. <Link href="/auth">Sign in</Link>
+                </p>
+              ) : (
+                <form onSubmit={submitEscrow}>
+                  <div
+                    style={{
+                      display: "grid",
+                      gap: 10,
+                      gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))",
+                    }}
+                  >
+                    <label>
+                      Amount (PKR)
+                      <input
+                        className={styles.search}
+                        inputMode="numeric"
+                        required
+                        min={1}
+                        max={10000000}
+                        value={escrowAmount}
+                        onChange={(event) => setEscrowAmount(event.target.value)}
+                        placeholder="e.g. 5000"
+                      />
+                    </label>
+                    <label>
+                      Method
+                      <select
+                        className={styles.search}
+                        value={escrowMethod}
+                        onChange={(event) => setEscrowMethod(event.target.value)}
+                      >
+                        {PAYMENT_METHODS.map((method) => (
+                          <option key={method.value} value={method.value}>
+                            {method.label}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label>
+                      Number you paid from
+                      <input
+                        className={styles.search}
+                        required
+                        maxLength={15}
+                        value={escrowNumber}
+                        onChange={(event) => setEscrowNumber(event.target.value)}
+                        placeholder="03XX-XXXXXXX"
+                      />
+                    </label>
+                    <label>
+                      Transaction ID (TID)
+                      <input
+                        className={styles.search}
+                        required
+                        maxLength={30}
+                        value={escrowTid}
+                        onChange={(event) => setEscrowTid(event.target.value)}
+                        placeholder="From your receipt"
+                      />
+                    </label>
+                  </div>
+                  <button
+                    type="submit"
+                    disabled={busy === "escrow"}
+                    className={styles.btn}
+                    style={{ marginTop: 14 }}
+                  >
+                    {busy === "escrow"
+                      ? "Submitting..."
+                      : "Submit payment for verification"}
+                  </button>
+                </form>
+              )}
+            </section>
+          )}
 
           <h2 style={{ marginTop: 32 }}>Comments</h2>
           {gig.comments.length === 0 ? (
