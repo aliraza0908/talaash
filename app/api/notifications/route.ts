@@ -64,3 +64,16 @@ export async function PATCH(request: Request) {
     return serverError(error, "PATCH /api/notifications");
   }
 }
+
+export async function DELETE(request: Request) {
+  try {
+    const me = await getAuthUser();
+    if (!me) return unauthorized();
+    const id = new URL(request.url).searchParams.get("id") || "";
+    if (!isValidId(id)) return NextResponse.json({ error: "Invalid notification." }, { status: 400 });
+    await connectDb();
+    await Notification.deleteOne({ _id: id, userId: me.id });
+    const unread = await Notification.countDocuments({ userId: me.id, read: false });
+    return NextResponse.json({ ok: true, unread });
+  } catch (error) { return serverError(error, "DELETE /api/notifications"); }
+}

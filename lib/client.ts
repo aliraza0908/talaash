@@ -72,9 +72,10 @@ export async function validateUploadFile(
   if (kind === "image" && !isImage) {
     return "Please choose a JPG, PNG or WebP image.";
   }
-  if (kind === "media" && !isImage && !isVideo) {
-    return "Only JPG, PNG or WebP photos and MP4/WebM videos are supported.";
+  if (kind === "media" && !isImage && !isVideo && !isPdf) {
+    return "Only JPG, PNG or WebP photos, MP4/WebM videos and PDF documents are supported.";
   }
+  if (isPdf && file.size > 10 * 1024 * 1024) return "PDF documents must be 10 MB or smaller.";
   if (isImage && file.size > IMAGE_MAX_BYTES) return "Each photo must be 5 MB or smaller.";
   if (isVideo && file.size > VIDEO_MAX_BYTES) return "Each video must be 50 MB or smaller.";
   if (file.size === 0) return "That file is empty or corrupted. Please choose another.";

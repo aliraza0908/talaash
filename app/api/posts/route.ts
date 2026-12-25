@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { connectDb } from "@/lib/server/db";
 import { Application, Connection, Follow, Post, SavedPost, User } from "@/lib/server/models";
-import { notifyFollowersOfClientPost } from "@/lib/server/notify";
+import { notify, notifyFollowersOfClientPost } from "@/lib/server/notify";
 import { notifyMatchedMembers } from "@/lib/server/retention-notify";
 import { getAuthUser, readJson, serverError, unauthorized } from "@/lib/server/http";
 import { escapeRegex, isValidId, serializePost } from "@/lib/server/serialize";
@@ -89,11 +89,30 @@ export async function GET(request: Request) {
       query.$or = [{ title: pattern }, { body: pattern }];
     }
 
+    // Scheduled posts stay private until their time (owner sees them in
+    // mine/author-own lists). Connections-only posts: author + accepted
+    // connections. Not-interested posts are hidden for that member.
+    const nowDate = new Date();
+    const ownList = Boolean(me && (mine || author === me.id));
+    if (!ownList) query.$and = [...((query.$and as unknown[]) || []), { $or: [{ scheduledAt: null }, { scheduledAt: { $exists: false } }, { scheduledAt: { $lte: nowDate } }] }];
+    if (me) {
+      const meRow = await User.findById(me.id).select("hiddenPostIds").lean();
+      const hidden = ((meRow as any)?.hiddenPostIds || []).map(String);
+      if (hidden.length) query._id = { $nin: hidden };
+      if (!ownList) {
+        const conns = await Connection.find({ status: "accepted", $or: [{ requesterId: me.id }, { receiverId: me.id }] }).select("requesterId receiverId").lean();
+        const connIds = new Set<string>([me.id]);
+        for (const c of conns as Record<string, unknown>[]) connIds.add(String(c.requesterId) === me.id ? String(c.receiverId) : String(c.requesterId));
+        query.$and = [...((query.$and as unknown[]) || []), { $or: [{ audience: { $ne: "connections" } }, { authorId: { $in: [...connIds] } }] }];
+      }
+    } else if (!ownList) {
+      query.audience = { $ne: "connections" };
+    }
     if (before && !Number.isNaN(new Date(before).getTime())) query.createdAt = { $lt: new Date(before) };
     const posts = await Post.find(query).sort({ createdAt: -1 }).limit(limitParam)
       .populate("authorId", "name role avatarUrl verified institute companyName studentVerificationMethod studentVerificationStatus")
       .populate("comments.authorId", "name role avatarUrl")
-      .populate("likes", "name avatarUrl").lean();
+      .populate("likes", "name avatarUrl").populate({ path: "repostOf", select: "title body media createdAt authorId", populate: { path: "authorId", select: "name role avatarUrl companyName verified" } }).lean();
 
     const postIds = posts.map((post: { _id: unknown }) => String(post._id));
     const [saved, viewer, myApplications, applicationRows] = await Promise.all([
@@ -159,7 +178,10 @@ export async function POST(request: Request) {
     const postType = POST_TYPES.includes(body.post_type) ? body.post_type : "post";
     const text = String(body.body || "").trim();
     const title = String(body.title || "").trim();
-    if (!text) return NextResponse.json({ error: "Write something first." }, { status: 400 });
+    const kind = ["post","article","event","celebration","poll","document","opportunity","video","photo"].includes(body.kind) ? body.kind : "post";
+    const audience = body.audience === "connections" ? "connections" : "anyone";
+    const repostOf = body.repost_of && isValidId(body.repost_of) ? String(body.repost_of) : null;
+    if (!text && !repostOf) return NextResponse.json({ error: "Write something first." }, { status: 400 });
     if (postType !== "post" && !title) {
       return NextResponse.json({ error: "Add a title for this post type." }, { status: 400 });
     }
@@ -225,26 +247,44 @@ export async function POST(request: Request) {
       const existing = await Post.findById(duplicate._id)
         .populate("authorId", "name role avatarUrl verified institute companyName studentVerificationMethod studentVerificationStatus")
         .populate("comments.authorId", "name role avatarUrl")
-      .populate("likes", "name avatarUrl").lean();
+      .populate("likes", "name avatarUrl").populate({ path: "repostOf", select: "title body media createdAt authorId", populate: { path: "authorId", select: "name role avatarUrl companyName verified" } }).lean();
       return NextResponse.json({ post: serializePost(existing, false), duplicate: true }, { status: 200 });
     }
+    let scheduledAt: Date | undefined;
+    if (body.scheduled_at) {
+      const when = new Date(String(body.scheduled_at));
+      if (Number.isNaN(when.getTime()) || when.getTime() <= Date.now() || when.getTime() > Date.now() + 30 * 24 * 3600 * 1000)
+        return NextResponse.json({ error: "Schedule a time within the next 30 days." }, { status: 400 });
+      scheduledAt = when;
+    }
+    const pollOptions = kind === "poll" && Array.isArray(body.poll_options)
+      ? body.poll_options.map((o: unknown) => String(o || "").trim()).filter(Boolean).slice(0, 4).map((text2: string) => ({ text: text2.slice(0, 120), votes: [] }))
+      : [];
+    if (kind === "poll" && pollOptions.length < 2) return NextResponse.json({ error: "Add at least two poll options." }, { status: 400 });
+    let linkUrl: string | undefined;
+    if (body.link_url) { try { const u = new URL(String(body.link_url)); if (!["http:","https:"].includes(u.protocol)) throw new Error(); linkUrl = u.toString().slice(0, 500); } catch { return NextResponse.json({ error: "Link must start with http:// or https://" }, { status: 400 }); } }
+    const eventAt = kind === "event" && body.event_at && !Number.isNaN(new Date(String(body.event_at)).getTime()) ? new Date(String(body.event_at)) : undefined;
+    if (repostOf) { await connectDb(); const orig = await Post.exists({ _id: repostOf }); if (!orig) return NextResponse.json({ error: "Original post not found." }, { status: 404 }); }
     const created = await Post.create({
       authorId: me.id,
       postType,
       title: title || undefined,
-      body: text,
+      body: text || "Reposted",
       price,
       skills: postType === "post" ? [] : skills,
       media,
+      kind, audience, scheduledAt, repostOf: repostOf || undefined, linkUrl, eventAt,
+      eventLocation: kind === "event" ? String(body.event_location || "").trim().slice(0, 160) || undefined : undefined,
+      pollOptions,
     });
     const post = await Post.findById(created._id)
       .populate("authorId", "name role avatarUrl verified institute companyName studentVerificationMethod studentVerificationStatus")
       .populate("comments.authorId", "name role avatarUrl")
-      .populate("likes", "name avatarUrl").lean();
+      .populate("likes", "name avatarUrl").populate({ path: "repostOf", select: "title body media createdAt authorId", populate: { path: "authorId", select: "name role avatarUrl companyName verified" } }).lean();
     // Client page published: every follower gets an in-app
     // notification + email. Best-effort, never blocks publishing.
     const author = await User.findById(me.id).select("name role companyName").lean();
-    if (author?.role === "Client") {
+    if (author?.role === "Client" && !scheduledAt) {
       const link = postType === "post" ? `/feed#post-${String(created._id)}` : `/explore/${String(created._id)}`;
       await notifyFollowersOfClientPost({
         clientId: me.id,
@@ -257,14 +297,29 @@ export async function POST(request: Request) {
     // Instant matched alert: students whose skills match a new
     // gig/project/request hear about it now (preference-respecting,
     // followers already notified above are not notified twice).
-    if (postType !== "post") {
+    if (postType !== "post" && !scheduledAt) {
       await notifyMatchedMembers({
         authorId: me.id, title, body: text, skills,
         kindLabel: postType === "request" ? "company request" : postType,
         link: `/explore/${String(created._id)}`,
       });
     }
-    return NextResponse.json({ post: serializePost(post, false) }, { status: 201 });
+    if (!scheduledAt) {
+      // @username mentions notify the mentioned member (real accounts only).
+      const mentions = [...new Set((text.match(/@([a-z0-9][a-z0-9-]{2,29})/gi) || []).map((m) => m.slice(1).toLowerCase()))].slice(0, 10);
+      if (mentions.length) {
+        const mentioned = await User.find({ username: { $in: mentions } }).select("_id name").lean();
+        const actorName = author?.name || "Someone";
+        for (const m of mentioned as Record<string, any>[]) if (String(m._id) !== me.id)
+          await notify(String(m._id), "mention", `${actorName} mentioned you in a post.`, `/feed#post-${String(created._id)}`, me.id);
+      }
+      if (repostOf) {
+        const orig = await Post.findById(repostOf).select("authorId").lean();
+        if (orig && String(orig.authorId) !== me.id)
+          await notify(String(orig.authorId), "repost", `${author?.name || "Someone"} reposted your post.`, `/feed#post-${String(created._id)}`, me.id);
+      }
+    }
+    return NextResponse.json({ post: serializePost(post, false), scheduled: Boolean(scheduledAt) }, { status: 201 });
   } catch (error) {
     return serverError(error, "POST /api/posts");
   }

@@ -20,7 +20,7 @@ export async function GET() {
       // Card students appear only after admin approval.
       studentVerificationStatus: { $nin: ["pending", "rejected"] },
     })
-      .select("name role avatarUrl verified institute degree semester cgpa city skills companyName companyType industry")
+      .select("name role avatarUrl verified institute degree semester cgpa city skills companyName companyType industry headline username createdAt birthdayMonth birthdayDay showBirthday roleChangeAt roleChangeLabel lastActiveAt")
       .sort({ createdAt: -1 })
       .limit(50)
       .lean();
@@ -80,6 +80,13 @@ export async function GET() {
           is_following: followingIds.has(String(user._id)),
           connection_status: status,
           connection_id: status === "none" ? null : relation?.id || null,
+          headline: user.headline || null, username: user.username || null,
+          joined_at: user.createdAt ? new Date(user.createdAt as string).toISOString() : null,
+          birthday_month: user.showBirthday ? (user.birthdayMonth ?? null) : null,
+          birthday_day: user.showBirthday ? (user.birthdayDay ?? null) : null,
+          role_change_at: user.roleChangeAt ? new Date(user.roleChangeAt as string).toISOString() : null,
+          role_change_label: user.roleChangeLabel || null,
+          last_active_at: user.lastActiveAt ? new Date(user.lastActiveAt as string).toISOString() : null,
         };
       }),
     });

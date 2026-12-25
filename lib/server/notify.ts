@@ -132,9 +132,13 @@ export async function notifyFollowersOfClientPost(opts: {
 export async function notifyMatchingStudents(opp: { title: string; description: string; type: string; posterId?: unknown }) {
   try {
     const text = `${opp.title} ${opp.description}`.toLowerCase();
-    const students = await User.find({ role: "Student", banned: { $ne: true }, skills: { $exists: true, $ne: [] } })
-      .select("email name skills emailVerified").limit(500).lean();
-    const skillMatched = students.filter((s: any) => (s.skills || []).some((sk: string) => sk && text.includes(String(sk).toLowerCase())));
+    const students = await User.find({ role: "Student", banned: { $ne: true } })
+      .select("email name skills emailVerified oppPrefs").limit(500).lean();
+    // Skill match OR the member's own opportunity alert preferences
+    // (types/keywords with alerts on).
+    const skillMatched = students.filter((s: any) => (s.skills || []).some((sk: string) => sk && text.includes(String(sk).toLowerCase()))
+      || (s.oppPrefs?.alerts && ((s.oppPrefs.types || []).includes(opp.type)
+        || String(s.oppPrefs.keywords || "").toLowerCase().split(/[, ]+/).filter(Boolean).some((k: string) => text.includes(k)))));
     if (!skillMatched.length) return { notified: 0, emailed: 0 };
     // Respect each member's notification preferences: instant-matched off
     // means no alert at all; digest members get the in-app note now and

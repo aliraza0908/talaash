@@ -5,7 +5,8 @@ import { fetchWithTimeout } from "@/lib/client";
 // and, defensively, raw Mongoose shapes (authorId/postType/avatarUrl/_id).
 
 export type PostType = "post" | "project" | "gig" | "request";
-export type MediaItem = { url: string; type: "image" | "video"; name: string };
+export type MediaItem = { url: string; type: "image" | "video" | "document"; name: string };
+export type ReactionType = "like" | "celebrate" | "support" | "love" | "insightful";
 export type Author = {
   id: string;
   name: string;
@@ -38,6 +39,15 @@ export type ApiPost = {
   application_count: number;
   created_at: string;
   saved: boolean;
+  kind?: string;
+  audience?: string;
+  scheduled_at?: string | null;
+  link_url?: string | null;
+  event_at?: string | null;
+  event_location?: string | null;
+  reactions?: { user_id: string; type: ReactionType }[];
+  poll_options?: { index: number; text: string; votes: string[] }[];
+  repost_of?: { id: string; title?: string | null; body?: string; created_at?: string | null; author?: Author; media?: MediaItem[] } | null;
 };
 /** Back-compat alias for older imports. */
 export type GigPost = ApiPost;
@@ -58,6 +68,12 @@ export type Person = Author & {
   connection_id?: string | null;
   username?: string | null;
   headline?: string | null;
+  joined_at?: string | null;
+  birthday_month?: number | null;
+  birthday_day?: number | null;
+  role_change_at?: string | null;
+  role_change_label?: string | null;
+  last_active_at?: string | null;
 };
 
 export class ApiError extends Error {
@@ -131,6 +147,12 @@ export function normalizePerson(raw: unknown): Person {
     connection_id: strOrNull(r.connection_id ?? r.connectionId),
     username: strOrNull(r.username),
     headline: strOrNull(r.headline),
+    joined_at: strOrNull(r.joined_at ?? r.createdAt),
+    birthday_month: typeof r.birthday_month === "number" ? r.birthday_month : typeof r.birthdayMonth === "number" && r.showBirthday ? r.birthdayMonth : null,
+    birthday_day: typeof r.birthday_day === "number" ? r.birthday_day : typeof r.birthdayDay === "number" && r.showBirthday ? r.birthdayDay : null,
+    role_change_at: strOrNull(r.role_change_at ?? r.roleChangeAt),
+    role_change_label: strOrNull(r.role_change_label ?? r.roleChangeLabel),
+    last_active_at: strOrNull(r.last_active_at ?? r.lastActiveAt),
   };
 }
 
@@ -167,7 +189,7 @@ export function normalizePost(raw: unknown): ApiPost {
         const m = rec(item);
         return {
           url: String(m.url ?? ""),
-          type: m.type === "video" ? ("video" as const) : ("image" as const),
+          type: m.type === "video" ? ("video" as const) : m.type === "document" ? ("document" as const) : ("image" as const),
           name: String(m.name ?? ""),
         };
       })
@@ -190,25 +212,41 @@ export function normalizePost(raw: unknown): ApiPost {
     application_count: typeof r.application_count === "number" ? r.application_count : 0,
     created_at: String(r.created_at ?? r.createdAt ?? ""),
     saved: Boolean(r.saved),
+    kind: typeof r.kind === "string" ? r.kind : "post",
+    audience: typeof r.audience === "string" ? r.audience : "anyone",
+    scheduled_at: strOrNull(r.scheduled_at),
+    link_url: strOrNull(r.link_url),
+    event_at: strOrNull(r.event_at),
+    event_location: strOrNull(r.event_location),
+    reactions: (Array.isArray(r.reactions) ? r.reactions : []).map((x) => ({ user_id: String(rec(x).user_id ?? ""), type: (["like","celebrate","support","love","insightful"].includes(String(rec(x).type)) ? String(rec(x).type) : "like") as ReactionType })).filter((x) => x.user_id),
+    poll_options: (Array.isArray(r.poll_options) ? r.poll_options : []).map((x, i) => ({ index: typeof rec(x).index === "number" ? (rec(x).index as number) : i, text: String(rec(x).text ?? ""), votes: Array.isArray(rec(x).votes) ? (rec(x).votes as unknown[]).map(String) : [] })),
+    repost_of: r.repost_of && typeof r.repost_of === "object" ? { id: String(rec(r.repost_of).id ?? ""), title: strOrNull(rec(r.repost_of).title), body: String(rec(r.repost_of).body ?? ""), created_at: strOrNull(rec(r.repost_of).created_at), author: rec(r.repost_of).author ? normalizeAuthor(rec(r.repost_of).author) : undefined, media: (Array.isArray(rec(r.repost_of).media) ? (rec(r.repost_of).media as unknown[]) : []).map((m) => ({ url: String(rec(m).url ?? ""), type: rec(m).type === "video" ? ("video" as const) : ("image" as const), name: String(rec(m).name ?? "") })).filter((m) => m.url) } : null,
   };
 }
 
-export async function fetchPosts(params: {
+export async function fetchPostsPage(params: {
   type?: PostType;
   author?: string;
   q?: string;
   mine?: boolean;
   network?: boolean;
-} = {}): Promise<ApiPost[]> {
+  before?: string;
+  limit?: number;
+} = {}): Promise<{ posts: ApiPost[]; nextBefore: string | null }> {
   const query = new URLSearchParams();
   if (params.type) query.set("type", params.type);
   if (params.author) query.set("author", params.author);
   if (params.q) query.set("q", params.q);
   if (params.mine) query.set("mine", "1");
   if (params.network) query.set("network", "1");
-  const suffix = query.toString() ? `?${query.toString()}` : "";
-  const payload = await apiFetch<{ posts?: unknown[] }>(`/api/posts${suffix}`);
-  return (payload.posts || []).map(normalizePost);
+  if (params.before) query.set("before", params.before);
+  query.set("limit", String(params.limit || 15));
+  const payload = await apiFetch<{ posts?: unknown[]; next_before?: string | null }>(`/api/posts?${query.toString()}`);
+  return { posts: (payload.posts || []).map(normalizePost), nextBefore: payload.next_before || null };
+}
+
+export async function fetchPosts(params: Parameters<typeof fetchPostsPage>[0] = {}): Promise<ApiPost[]> {
+  return (await fetchPostsPage({ limit: 30, ...params })).posts;
 }
 
 export async function toggleSavedApi(postId: string, currentlySaved: boolean): Promise<void> {

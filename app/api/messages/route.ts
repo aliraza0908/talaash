@@ -14,7 +14,7 @@ export async function GET() {
     await connectDb();
 
     const conversations = await Conversation.find({ memberIds: me.id })
-      .populate("memberIds", "name role avatarUrl")
+      .populate("memberIds", "name role avatarUrl lastActiveAt headline username")
       .lean();
 
     const rows = await Promise.all(
@@ -31,9 +31,12 @@ export async function GET() {
             readAt: null,
           }),
         ]);
+        const hiddenRow = (conversation.hiddenFor || []).find((h: any) => String(h.userId) === me.id);
+        if (hiddenRow && (!conversation.lastMessageAt || new Date(conversation.lastMessageAt) <= new Date(hiddenRow.at))) return null;
         return {
           id: String(conversation._id),
-          other: serializeCommentAuthor(other),
+          other: { ...serializeCommentAuthor(other), last_active_at: other?.lastActiveAt ? new Date(other.lastActiveAt).toISOString() : null, headline: other?.headline || null },
+          muted: (conversation.mutedBy || []).map(String).includes(me.id),
           last_message: last
             ? {
                 body: last.body || (last.attachmentName ? `Attachment: ${last.attachmentName}` : "Attachment"),
@@ -47,8 +50,9 @@ export async function GET() {
       }),
     );
 
-    rows.sort((a, b) => String(b.updated_at || "").localeCompare(String(a.updated_at || "")));
-    return NextResponse.json({ conversations: rows });
+    const visible = rows.filter((r): r is NonNullable<typeof r> => Boolean(r));
+    visible.sort((a, b) => String(b.updated_at || "").localeCompare(String(a.updated_at || "")));
+    return NextResponse.json({ conversations: visible });
   } catch (error) {
     return serverError(error, "GET /api/messages");
   }
@@ -167,9 +171,11 @@ export async function POST(request: Request) {
       attachmentSize: attachment?.size || null,
     });
     conversation.lastMessageAt = new Date();
+    conversation.hiddenFor = [];
     await conversation.save();
+    await User.updateOne({ _id: me.id }, { lastActiveAt: new Date() });
 
-    if (receiverId) {
+    if (receiverId && !(conversation.mutedBy || []).map(String).includes(receiverId)) {
       const actor = await User.findById(me.id).select("name").lean();
       await notify(
         receiverId,

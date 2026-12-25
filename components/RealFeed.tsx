@@ -17,6 +17,18 @@ import {
   MoreHorizontal,
   Network,
   Newspaper,
+  Bell,
+  BookmarkCheck,
+  CalendarClock,
+  EyeOff,
+  Flag,
+  Globe2,
+  Link2 as LinkIcon,
+  PartyPopper,
+  PlusCircle,
+  Repeat2,
+  ThumbsUp,
+  Users,
   PencilLine,
   Plus,
   Search,
@@ -30,6 +42,7 @@ import {
   X,
 } from "lucide-react";
 import NotificationBell from "@/components/NotificationBell";
+import { RecentSearches, SeeMore, Sheet, saveRecentSearch, useHideOnScroll } from "@/components/actionmap";
 import RetentionPanel from "@/components/RetentionPanel";
 import ApplyButton from "@/components/ApplyButton";
 import AccountMenu from "@/components/AccountMenu";
@@ -39,6 +52,7 @@ import {
   ApiError,
   apiFetch,
   fetchPosts,
+  fetchPostsPage,
   normalizeComment,
   normalizePerson,
   normalizePost,
@@ -49,6 +63,7 @@ import {
   type MediaItem,
   type Person,
   type PostType,
+  type ReactionType,
 } from "@/lib/gigs";
 
 type Post = ApiPost;
@@ -86,6 +101,11 @@ export default function RealFeed() {
   const [composerOpen, setComposerOpen] = useState(false);
   const [composerType, setComposerType] = useState<PostType>("post");
   const [composerArticle, setComposerArticle] = useState(false);
+  const [composerKind, setComposerKind] = useState<string>("post");
+  const [nextBefore, setNextBefore] = useState<string | null>(null);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const barsHidden = useHideOnScroll();
+  const sentinelRef = useRef<HTMLDivElement>(null);
   const [feedTab, setFeedTab] = useState<"foryou" | "network">("foryou");
   const [sort, setSort] = useState<"top" | "recent">("recent");
   const [suggestions, setSuggestions] = useState<Person[]>([]);
@@ -104,8 +124,9 @@ export default function RealFeed() {
   const loadPosts = useCallback(async (quiet = false) => {
     if (!quiet) setLoading(true);
     try {
-      const next = await fetchPosts(mineRef.current ? { mine: true } : tabRef.current === "network" ? { network: true } : {});
-      setPosts(next);
+      const page = await fetchPostsPage({ ...(mineRef.current ? { mine: true } : tabRef.current === "network" ? { network: true } : {}), limit: 15 });
+      setPosts(page.posts);
+      setNextBefore(page.nextBefore);
       if (!quiet) setError("");
     } catch (err) {
       if (err instanceof ApiError && err.status === 401 && mineRef.current) {
@@ -203,7 +224,7 @@ export default function RealFeed() {
   function removePost(id: string) {
     setPosts((current) => current.filter((post) => post.id !== id));
   }
-  function openComposer(type: PostType, article = false) {
+  function openComposer(type: PostType, article = false, kind = "post") {
     if (signedOut || !profile) {
       setNotice("");
       setError("Sign in to publish a post.");
@@ -211,6 +232,7 @@ export default function RealFeed() {
     }
     setComposerType(type);
     setComposerArticle(article);
+    setComposerKind(article ? "article" : kind);
     setComposerOpen(true);
   }
   function switchTab(tab: "foryou" | "network") {
@@ -220,6 +242,31 @@ export default function RealFeed() {
     setFeedTab(tab);
     void loadPosts();
   }
+  // Infinite scroll via cursor (next_before).
+  const loadMore = useCallback(async () => {
+    if (!nextBefore || loadingMore) return;
+    setLoadingMore(true);
+    try {
+      const page = await fetchPostsPage({ ...(mineRef.current ? { mine: true } : tabRef.current === "network" ? { network: true } : {}), before: nextBefore, limit: 15 });
+      setPosts((cur) => [...cur, ...page.posts.filter((post) => !cur.some((c) => c.id === post.id))]);
+      setNextBefore(page.nextBefore);
+    } catch { /* keep cursor; sentinel retries on scroll */ }
+    finally { setLoadingMore(false); }
+  }, [nextBefore, loadingMore]);
+  useEffect(() => {
+    const el = sentinelRef.current;
+    if (!el) return;
+    const observer = new IntersectionObserver((entries) => { if (entries[0]?.isIntersecting) void loadMore(); }, { rootMargin: "600px" });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [loadMore]);
+  // Bottom-nav Post button deep link: /feed?compose=1
+  useEffect(() => {
+    if (profile && new URLSearchParams(window.location.search).get("compose") === "1") {
+      setComposerKind("post"); setComposerType("post"); setComposerArticle(false); setComposerOpen(true);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [profile?.id]);
   // Real post impressions: report posts that actually enter the viewport.
   useEffect(() => {
     if (!profile || visiblePosts.length === 0) return;
@@ -248,12 +295,12 @@ export default function RealFeed() {
 
   return (
     <main className="min-h-screen bg-[#f7f7f2] pb-24 text-[#29282d] lg:pb-8">
-      <header className="sticky top-0 z-30 border-b border-[#e6e5df] bg-[#f7f7f2] shadow-[0_2px_14px_rgba(45,42,50,.06)]">
-        <div className="mx-auto flex h-[72px] max-w-[1440px] items-center gap-5 px-4 sm:px-6">
-          <a href="/" className="shrink-0 font-display text-2xl font-bold tracking-tight text-[#29282d]">
+      <header className={`sticky top-0 z-30 border-b border-[#e6e5df] bg-[#f7f7f2] shadow-[0_2px_14px_rgba(45,42,50,.06)] transition-transform duration-300 ${barsHidden ? "-translate-y-full lg:translate-y-0" : "translate-y-0"}`}>
+        <div className="mx-auto flex h-14 max-w-[1440px] items-center gap-2 px-3 sm:px-6 lg:h-[72px] lg:gap-5">
+          <a href="/" className="shrink-0 font-display text-lg font-bold tracking-tight text-[#29282d] lg:text-2xl">
             talaash<span className="text-[#756548]">.</span>
           </a>
-          <div className="relative hidden max-w-xl flex-1 md:block">
+          <div className="relative min-w-0 max-w-xl flex-1">
             <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#8d8a91]" />
             <input
               aria-label="Search"
@@ -261,17 +308,17 @@ export default function RealFeed() {
               value={search}
               onChange={(event) => setSearch(event.target.value)}
               onKeyDown={(event) => {
-                if (event.key === "Enter") void runSearch();
+                if (event.key === "Enter") { saveRecentSearch(search); void runSearch(); }
               }}
-              onFocus={() => {
-                if (searchPeople.length || searchPosts.length) setSearchOpen(true);
-              }}
+              onFocus={() => setSearchOpen(true)}
               placeholder="Search people and posts..."
               className="h-10 w-full rounded-xl border border-[#e1e0e5] bg-[#f0f0f5] pl-10 pr-4 text-sm outline-none transition focus:border-[#756548] focus:bg-white"
             />
             {searchOpen && (
               <div className="absolute left-0 right-0 top-12 z-50 max-h-[70vh] overflow-auto rounded-xl border border-slate-200 bg-white shadow-xl">
-                {searching ? (
+                {!search.trim() ? (
+                  <RecentSearches onPick={(term) => { setSearch(term); saveRecentSearch(term); }} />
+                ) : searching ? (
                   <p className="flex items-center gap-2 px-4 py-3 text-sm text-slate-500">
                     <LoaderCircle className="h-4 w-4 animate-spin" /> Searching...
                   </p>
@@ -372,14 +419,14 @@ export default function RealFeed() {
               <span className="-mt-1 text-[10px] font-semibold text-[#77747b]">Me</span>
             </div>
           </nav>
-          <div className="ml-auto flex items-center gap-2 lg:hidden">
-            <NotificationBell />
+          <div className="ml-auto flex shrink-0 items-center gap-1 lg:hidden">
+            <a href="/messages" aria-label="Messaging" className="flex h-10 w-10 items-center justify-center rounded-full text-[#625f69] hover:bg-white"><MessageCircle className="h-6 w-6" /></a>
             <AccountMenu isAdmin={Boolean(profile?.is_admin)} name={profile?.name} />
           </div>
         </div>
       </header>
       <div className="mx-auto grid max-w-[1200px] gap-5 px-4 py-5 sm:px-6 lg:grid-cols-[260px_minmax(0,1fr)_300px] lg:py-6">
-        <aside className="min-w-0">
+        <aside className="hidden min-w-0 lg:block">
           <div className="space-y-4 lg:sticky lg:top-24">
             <ProfileCard profile={profile} signedOut={signedOut} />
             <div className="hidden rounded-2xl border border-[#e3ddd0] bg-white p-4 text-sm shadow-sm lg:block">
@@ -452,20 +499,23 @@ export default function RealFeed() {
               </button>
             </div>
             <div className="mt-3 flex flex-wrap gap-1 border-t border-[#f0ece2] pt-3">
-              <button onClick={() => openComposer("post")} className="flex flex-1 items-center justify-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold text-[#55525b] hover:bg-[#fbf9f4]">
+              <button onClick={() => openComposer("post", false, "video")} className="flex flex-1 items-center justify-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold text-[#55525b] hover:bg-[#fbf9f4]">
                 <Video className="h-5 w-5 text-[#8fa77a]" /> Video
               </button>
-              <button onClick={() => openComposer("post")} className="flex flex-1 items-center justify-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold text-[#55525b] hover:bg-[#fbf9f4]">
+              <button onClick={() => openComposer("post", false, "photo")} className="flex flex-1 items-center justify-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold text-[#55525b] hover:bg-[#fbf9f4]">
                 <ImagePlus className="h-5 w-5 text-[#756548]" /> Photo
               </button>
               <button onClick={() => openComposer("post", true)} className="flex flex-1 items-center justify-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold text-[#55525b] hover:bg-[#fbf9f4]">
-                <Newspaper className="h-5 w-5 text-[#5c4a63]" /> Write article
+                <Newspaper className="h-5 w-5 text-[#5c4a63]" /> Article
               </button>
             </div>
             <div className="mt-1 flex flex-wrap gap-1">
               <button onClick={() => openComposer("project")} className="rounded-lg px-3 py-1.5 text-xs font-bold text-[#77747b] hover:bg-[#fbf9f4] hover:text-[#3d2f45]">Share a project</button>
               <button onClick={() => openComposer("gig")} className="rounded-lg px-3 py-1.5 text-xs font-bold text-[#77747b] hover:bg-[#fbf9f4] hover:text-[#3d2f45]">Post a gig</button>
               <button onClick={() => openComposer("request")} className="rounded-lg px-3 py-1.5 text-xs font-bold text-[#77747b] hover:bg-[#fbf9f4] hover:text-[#3d2f45]">Company request</button>
+              {([["event", "Event"], ["celebration", "Celebration"], ["opportunity", "Opportunity"], ["poll", "Poll"], ["document", "Document"]] as const).map(([kind, label]) => (
+                <button key={kind} onClick={() => openComposer(kind === "opportunity" ? "gig" : "post", false, kind)} className="rounded-lg px-3 py-1.5 text-xs font-bold text-[#77747b] hover:bg-[#fbf9f4] hover:text-[#3d2f45]">{label}</button>
+              ))}
             </div>
           </div>
           {profile && !mineOnly && <div className="mb-4"><RetentionPanel /></div>}
@@ -523,13 +573,13 @@ export default function RealFeed() {
                   />
                 ))}
               </AnimatePresence>
-              <p className="py-5 text-center text-xs font-semibold text-slate-400">
-                You have reached the beginning.
-              </p>
+              <div ref={sentinelRef} className="py-5 text-center text-xs font-semibold text-slate-400">
+                {loadingMore ? "Loading more posts…" : nextBefore ? "Scroll for more" : "You have reached the beginning."}
+              </div>
             </div>
           )}
         </section>
-        <aside className="min-w-0">
+        <aside className="hidden min-w-0 lg:block">
           <div className="space-y-4 lg:sticky lg:top-24">
             <AddToFeed
               suggestions={suggestions}
@@ -550,23 +600,24 @@ export default function RealFeed() {
           </div>
         </aside>
       </div>
-      <nav className="fixed bottom-0 left-0 right-0 z-30 grid grid-cols-5 border-t border-slate-200 bg-white px-2 py-2 shadow-[0_-8px_24px_rgba(15,23,42,.08)] lg:hidden">
+      <nav aria-label="Mobile" className={`fixed bottom-0 left-0 right-0 z-30 grid grid-cols-5 border-t border-slate-200 bg-white px-2 pb-[env(safe-area-inset-bottom)] pt-1.5 shadow-[0_-8px_24px_rgba(15,23,42,.08)] transition-transform duration-300 lg:hidden ${barsHidden ? "translate-y-full" : "translate-y-0"}`}>
         <MobileLink href="/feed" icon={<Home />} label="Home" active />
         <MobileLink href="/network" icon={<Network />} label="Network" />
+        <button type="button" onClick={() => openComposer("post")} className="flex min-w-0 flex-col items-center gap-0.5 rounded-lg px-1 py-1 text-[10px] font-bold text-slate-500"><PlusCircle className="h-6 w-6" /><span>Post</span></button>
+        <MobileLink href="/notifications" icon={<Bell />} label="Notifications" />
         <MobileLink href="/opportunities" icon={<Sparkles />} label="Opportunities" />
-        <MobileLink href="/messages" icon={<MessageCircle />} label="Messaging" />
-        <MobileLink href="/profile" icon={<UserRound />} label="Me" />
       </nav>
       {composerOpen && profile && (
         <PostComposer
           user={profile}
           initialType={composerType}
           article={composerArticle}
+          initialKind={composerKind}
           onClose={() => setComposerOpen(false)}
           onCreated={(post) => {
             setPosts((current) => [post, ...current.filter((item) => item.id !== post.id)]);
             setComposerOpen(false);
-            setNotice("Your post is live.");
+            setNotice(post.scheduled_at && new Date(post.scheduled_at).getTime() > Date.now() ? `Scheduled for ${new Date(post.scheduled_at).toLocaleString()}.` : "Your post is live.");
             setError("");
           }}
         />
@@ -612,7 +663,7 @@ function MobileLink({
   return (
     <a
       href={href}
-      className={`flex flex-col items-center gap-1 rounded-lg px-1 py-1 text-[10px] font-bold ${
+      className={`flex min-w-0 flex-col items-center gap-0.5 rounded-lg px-1 py-1 text-[10px] font-bold ${
         active ? "text-primary" : "text-slate-400"
       }`}
     >
@@ -838,32 +889,110 @@ function PostCard({
   const [busy, setBusy] = useState(false);
   const [commentBusy, setCommentBusy] = useState(false);
   const [saveBusy, setSaveBusy] = useState(false);
-  const liked = Boolean(userId && post.likes.includes(userId));
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [reactionOpen, setReactionOpen] = useState(false);
+  const [commentSheet, setCommentSheet] = useState(false);
+  const [repostOpen, setRepostOpen] = useState(false);
+  const [repostText, setRepostText] = useState("");
+  const [sendOpen, setSendOpen] = useState(false);
+  const [sendQuery, setSendQuery] = useState("");
+  const [conversations, setConversations] = useState<{ id: string; other: Person }[]>([]);
+  const [following, setFollowing] = useState<boolean | null>(null);
+  const myReaction: ReactionType | null = (post.reactions || []).find((r) => r.user_id === userId)?.type || (userId && post.likes.includes(userId) ? "like" : null);
+  const liked = Boolean(myReaction);
+  const postUrl = post.post_type === "gig" ? `/explore/${post.id}` : `/feed#post-${post.id}`;
 
-  async function toggleLike() {
-    if (!userId) {
-      onError("Sign in to like posts.");
-      return;
-    }
+  async function toggleLike(reaction: ReactionType = "like") {
+    if (!userId) { onError("Sign in to react to posts."); return; }
     if (busy) return;
-    setBusy(true);
+    setBusy(true); setReactionOpen(false);
     try {
-      const payload = await apiFetch<{ likes?: unknown[]; liked?: boolean }>(
+      const payload = await apiFetch<{ likes?: unknown[]; liked?: boolean; reactions?: { user_id: string; type: ReactionType }[] }>(
         `/api/posts/${post.id}/like`,
-        { method: "POST" }
+        { method: "POST", body: JSON.stringify({ reaction }) }
       );
-      const likes = Array.isArray(payload.likes)
-        ? payload.likes.map((like) => String(like))
-        : payload.liked
-          ? [...post.likes, userId]
-          : post.likes.filter((id) => id !== userId);
-      onChange({ ...post, likes });
+      const likes = Array.isArray(payload.likes) ? payload.likes.map(String)
+        : payload.liked ? [...post.likes, userId] : post.likes.filter((id) => id !== userId);
+      onChange({ ...post, likes, reactions: payload.reactions || post.reactions });
       onError("");
     } catch (err) {
-      onError(`Like failed. ${errorMessage(err, "Please try again.")}`);
-    } finally {
-      setBusy(false);
-    }
+      onError(`Reaction failed. ${errorMessage(err, "Please try again.")}`);
+    } finally { setBusy(false); }
+  }
+
+  async function followAuthor() {
+    if (!userId || !author?.id) { onError("Sign in to follow."); return; }
+    try {
+      if (author.role === "Client") {
+        const payload = await apiFetch<{ is_following?: boolean }>(
+          following ? `/api/follows?user=${author.id}` : "/api/follows",
+          following ? { method: "DELETE" } : { method: "POST", body: JSON.stringify({ user_id: author.id }) });
+        setFollowing(Boolean(payload.is_following));
+        onNotice(payload.is_following ? `Following ${author.company_name || author.name}.` : "Unfollowed.");
+      } else {
+        await apiFetch("/api/connections", { method: "POST", body: JSON.stringify({ receiver_id: author.id }) });
+        setFollowing(true);
+        onNotice(`Connection request sent to ${author.name}.`);
+      }
+      onError("");
+    } catch (err) { onError(errorMessage(err, "Could not follow this author.")); }
+  }
+
+  async function notInterested() {
+    setMenuOpen(false);
+    try {
+      await apiFetch(`/api/posts/${post.id}/interact`, { method: "POST", body: JSON.stringify({ action: "hide" }) });
+      onDelete(post.id);
+      onNotice("Got it — you will see fewer posts like this.");
+    } catch (err) { onError(errorMessage(err, "Could not hide this post.")); }
+  }
+  async function copyLink() {
+    setMenuOpen(false);
+    try { await navigator.clipboard.writeText(`${window.location.origin}${postUrl}`); onNotice("Post link copied."); }
+    catch { onError(`Copy this link: ${window.location.origin}${postUrl}`); }
+  }
+  async function reportPost() {
+    setMenuOpen(false);
+    const reason = window.prompt("Why are you reporting this post?");
+    if (!reason || reason.trim().length < 5) return;
+    try {
+      await apiFetch("/api/safety", { method: "POST", body: JSON.stringify({ action: "report", target_type: "post", target_id: post.id, reason }) });
+      onNotice("Report sent. Talaash will review it.");
+    } catch (err) { onError(errorMessage(err, "Report could not be sent.")); }
+  }
+  async function doRepost(withThoughts: boolean) {
+    try {
+      const payload = await apiFetch<{ post?: unknown }>("/api/posts", {
+        method: "POST",
+        body: JSON.stringify({ post_type: "post", kind: "post", body: withThoughts ? repostText.trim() : "", repost_of: post.id }),
+      });
+      const created = payload.post ? normalizePost(payload.post) : null;
+      setRepostOpen(false); setRepostText("");
+      onNotice(created ? "Reposted to your feed." : "Reposted.");
+      onError("");
+      window.setTimeout(() => window.location.reload(), 600);
+    } catch (err) { onError(errorMessage(err, "Repost failed.")); }
+  }
+  async function openSend() {
+    setSendOpen(true);
+    try {
+      const payload = await apiFetch<{ conversations?: { id: string; other: unknown }[] }>("/api/messages");
+      setConversations((payload.conversations || []).map((c) => ({ id: c.id, other: normalizePerson(c.other) })).filter((c) => c.other.id));
+    } catch { setConversations([]); }
+  }
+  async function sendTo(person: Person) {
+    try {
+      await apiFetch("/api/messages", { method: "POST", body: JSON.stringify({ receiver_id: person.id, body: `Sharing this Talaash post: ${post.title || post.body.slice(0, 80)} — ${window.location.origin}${postUrl}` }) });
+      setSendOpen(false);
+      onNotice(`Sent to ${person.name}.`);
+    } catch (err) { onError(errorMessage(err, "Could not send this post.")); }
+  }
+  async function votePoll(index: number) {
+    if (!userId) { onError("Sign in to vote."); return; }
+    try {
+      const payload = await apiFetch<{ poll_options?: Post["poll_options"] }>(`/api/posts/${post.id}/interact`, { method: "POST", body: JSON.stringify({ action: "vote", option_index: index }) });
+      if (payload.poll_options) onChange({ ...post, poll_options: payload.poll_options });
+    } catch (err) { onError(errorMessage(err, "Vote failed.")); }
   }
 
   async function addComment(event: FormEvent) {
@@ -984,23 +1113,57 @@ function PostCard({
                 {author?.role === "Client" ? "Company" : author?.role || "Member"}
               </span>
             </div>
-            <p className="mt-1 text-xs text-slate-400">{timeAgo(post.created_at)}</p>
+            <p className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-slate-400">
+              <span>{timeAgo(post.created_at)}</span>
+              <span aria-hidden="true">·</span>
+              {post.audience === "connections" ? <span className="inline-flex items-center gap-1"><Users className="h-3 w-3" />Connections</span> : <span className="inline-flex items-center gap-1"><Globe2 className="h-3 w-3" />Anyone</span>}
+              {post.kind && post.kind !== "post" && <span className="rounded bg-[#efe9dc] px-1.5 py-0.5 font-bold capitalize text-[#756548]">{post.kind}</span>}
+              {post.scheduled_at && new Date(post.scheduled_at).getTime() > Date.now() && <span className="inline-flex items-center gap-1 font-bold text-amber-700"><CalendarClock className="h-3 w-3" />Scheduled {new Date(post.scheduled_at).toLocaleString()}</span>}
+            </p>
           </div>
-          {userId && (userId === author?.id || isAdmin) && (
-            <button
-              aria-label="Delete post"
-              onClick={() => void deletePost()}
-              className="rounded-lg p-2 text-slate-400 hover:bg-red-50 hover:text-red-600"
-            >
-              <Trash2 className="h-4 w-4" />
+          {userId && userId !== author?.id && (
+            <button type="button" onClick={() => void followAuthor()} className="shrink-0 rounded-full px-2 py-1 text-sm font-bold text-[#4c6b3c] hover:bg-[#eef4e8]">
+              {following ? (author?.role === "Client" ? "Following" : "Requested") : author?.role === "Client" ? "+ Follow" : "+ Connect"}
             </button>
           )}
-          {userId && userId !== author?.id && (
-            <button aria-label="Report post" title="Report post" onClick={() => { const reason = window.prompt("Why are you reporting this post?"); if (!reason || reason.trim().length < 5) return; void fetch("/api/safety", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "report", target_type: "post", target_id: post.id, reason }) }).then((r) => window.alert(r.ok ? "Report sent. Talaash will review it." : "Report could not be sent.")); }} className="rounded-lg px-2 py-1 text-xs font-bold text-slate-400 hover:bg-amber-50 hover:text-amber-700">Report</button>
-          )}
+          <div className="relative shrink-0">
+            <button type="button" aria-label="Post options" onClick={() => setMenuOpen(!menuOpen)} className="rounded-full p-2 text-slate-400 hover:bg-slate-50"><MoreHorizontal className="h-5 w-5" /></button>
+            {menuOpen && (
+              <div className="absolute right-0 top-10 z-30 w-60 rounded-xl border border-[#e3ddd0] bg-white p-1.5 shadow-xl">
+                <button type="button" onClick={() => { setMenuOpen(false); void toggleSave(); }} className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm font-semibold hover:bg-[#fbf9f4]"><Bookmark className="h-4 w-4" />{post.saved ? "Remove from saved" : "Save post"}</button>
+                <button type="button" onClick={() => void copyLink()} className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm font-semibold hover:bg-[#fbf9f4]"><LinkIcon className="h-4 w-4" />Copy link</button>
+                {userId && userId !== author?.id && <button type="button" onClick={() => void notInterested()} className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm font-semibold hover:bg-[#fbf9f4]"><EyeOff className="h-4 w-4" />Not interested</button>}
+                {userId && userId !== author?.id && <button type="button" onClick={() => void reportPost()} className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm font-semibold hover:bg-[#fbf9f4]"><Flag className="h-4 w-4" />Report post</button>}
+                {userId && (userId === author?.id || isAdmin) && <button type="button" onClick={() => { setMenuOpen(false); void deletePost(); }} className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm font-semibold text-red-700 hover:bg-red-50"><Trash2 className="h-4 w-4" />Delete post</button>}
+              </div>
+            )}
+          </div>
         </div>
         {post.title && <h3 className="mt-5 font-display text-2xl font-bold">{post.title}</h3>}
-        <p className="mt-4 whitespace-pre-wrap text-sm leading-7 text-slate-700">{post.body}</p>
+        <SeeMore text={post.body} limit={320} className="mt-4 text-sm leading-7 text-slate-700" />
+        {post.event_at && <p className="mt-3 rounded-xl bg-[#fbf9f4] p-3 text-sm font-semibold text-[#3d2f45]">📅 {new Date(post.event_at).toLocaleString()}{post.event_location ? ` · ${post.event_location}` : ""}</p>}
+        {post.link_url && <a href={post.link_url} target="_blank" rel="noreferrer" className="mt-3 block truncate rounded-xl bg-[#fbf9f4] p-3 text-sm font-bold text-[#4c6b3c] hover:underline">{post.link_url}</a>}
+        {post.poll_options && post.poll_options.length > 0 && (() => {
+          const total = post.poll_options.reduce((sum, o) => sum + o.votes.length, 0);
+          const voted = post.poll_options.some((o) => userId && o.votes.includes(userId));
+          return <div className="mt-4 space-y-2">{post.poll_options.map((option) => {
+            const pct = total ? Math.round((option.votes.length / total) * 100) : 0;
+            const mine = Boolean(userId && option.votes.includes(userId));
+            return <button key={option.index} type="button" onClick={() => void votePoll(option.index)} className={`relative block w-full overflow-hidden rounded-full border px-4 py-2 text-left text-sm font-semibold ${mine ? "border-[#4c6b3c] text-[#2f5d3a]" : "border-[#c9c4b8] text-[#3c3a40] hover:bg-[#fbf9f4]"}`}>
+              {voted && <span className="absolute inset-y-0 left-0 bg-[#eef4e8]" style={{ width: `${pct}%` }} aria-hidden="true" />}
+              <span className="relative flex justify-between gap-3"><span>{option.text}{mine ? " ✓" : ""}</span>{voted && <span>{pct}%</span>}</span>
+            </button>;
+          })}<p className="text-xs text-slate-400">{total} vote{total === 1 ? "" : "s"}{voted ? "" : " · tap an option to vote"}</p></div>;
+        })()}
+        {post.repost_of?.id && (
+          <div className="mt-4 rounded-xl border border-[#e3ddd0] bg-[#fbf9f4] p-4">
+            <p className="text-xs font-bold uppercase tracking-wide text-[#9b989e]">Original post</p>
+            {post.repost_of.author?.id && <a href={`/u/${post.repost_of.author.id}`} className="mt-1 block text-sm font-bold hover:underline">{post.repost_of.author.company_name || post.repost_of.author.name}</a>}
+            {post.repost_of.title && <p className="mt-1 font-bold">{post.repost_of.title}</p>}
+            {post.repost_of.body && <SeeMore text={post.repost_of.body} limit={240} className="mt-1 text-sm leading-6 text-slate-600" />}
+            <a href={`/feed#post-${post.repost_of.id}`} className="mt-2 inline-block text-xs font-bold text-[#4c6b3c] hover:underline">View original</a>
+          </div>
+        )}
         {post.post_type !== "post" && (
           <div className="mt-4 flex items-center justify-between rounded-xl bg-white/80 p-3 text-sm">
             <span className="font-bold text-slate-600">{typeLabels[post.post_type]}</span>
@@ -1043,7 +1206,9 @@ function PostCard({
       {post.media.length > 0 && (
         <div className={`grid gap-1 ${post.media.length > 1 ? "grid-cols-2" : "grid-cols-1"}`}>
           {post.media.map((media) =>
-            media.type === "video" ? (
+            media.type === "document" ? (
+              <a key={media.url} href={media.url} target="_blank" rel="noreferrer" className="flex items-center gap-3 bg-[#fbf9f4] p-4 text-sm font-bold text-[#3d2f45] hover:underline"><FileImage className="h-6 w-6 text-[#756548]" />{media.name || "Document"}</a>
+            ) : media.type === "video" ? (
               <video key={media.url} src={media.url} controls className="max-h-96 w-full bg-slate-900 object-contain" />
             ) : (
               // eslint-disable-next-line @next/next/no-img-element
@@ -1057,7 +1222,7 @@ function PostCard({
       )}
       <div className="flex items-center justify-between border-t border-slate-100 px-5 py-3 text-xs font-semibold text-slate-400">
         <span>
-          {post.likes.length} likes · {post.comments.length} comments
+          {(["like","celebrate","support","love","insightful"] as ReactionType[]).filter((t) => (post.reactions || []).some((r) => r.type === t)).map((t) => ({ like: "👍", celebrate: "🎉", support: "🤝", love: "❤️", insightful: "💡" }[t])).join("")} {post.likes.length} reaction{post.likes.length === 1 ? "" : "s"} · {post.comments.length} comments
           {post.likers && post.likers.length > 0 && (
             <>
               {" "}· Liked by{" "}
@@ -1097,48 +1262,83 @@ function PostCard({
           </div>
         </div>
       )}
-      <div className="flex border-t border-slate-100 px-3 py-2">
-        <button
-          onClick={() => void toggleLike()}
-          className={`flex-1 rounded-lg py-2 text-sm font-bold transition hover:bg-primarySoft ${
-            liked ? "text-rose-600" : "text-slate-500"
-          }`}
-        >
-          {busy ? (
-            <LoaderCircle className="mr-2 inline h-4 w-4 animate-spin" />
-          ) : (
-            <Heart className={`mr-2 inline h-4 w-4 ${liked ? "fill-current" : ""}`} />
+      <div className="relative flex border-t border-slate-100 px-2 py-1.5">
+        <div className="relative flex-1" onMouseEnter={() => setReactionOpen(true)} onMouseLeave={() => setReactionOpen(false)}>
+          {reactionOpen && (
+            <div className="absolute bottom-full left-1/2 z-30 flex -translate-x-1/2 gap-1 rounded-full border border-[#e3ddd0] bg-white p-1.5 shadow-xl" role="menu" aria-label="Choose a reaction">
+              {([["like", "👍", "Like"], ["celebrate", "🎉", "Celebrate"], ["support", "🤝", "Support"], ["love", "❤️", "Love"], ["insightful", "💡", "Insightful"]] as [ReactionType, string, string][]).map(([type, emoji, label]) => (
+                <button key={type} type="button" title={label} aria-label={label} onClick={() => void toggleLike(type)} className={`flex h-10 w-10 items-center justify-center rounded-full text-xl transition hover:scale-125 hover:bg-[#fbf9f4] ${myReaction === type ? "bg-[#eef4e8] ring-2 ring-[#8fa77a]" : ""}`}>{emoji}</button>
+              ))}
+            </div>
           )}
-          Like
+          <button type="button" onClick={() => void toggleLike(myReaction || "like")} onContextMenu={(e) => { e.preventDefault(); setReactionOpen(true); }}
+            className={`w-full rounded-lg py-2 text-sm font-bold transition hover:bg-primarySoft ${liked ? "text-[#4c6b3c]" : "text-slate-500"}`}>
+            {busy ? <LoaderCircle className="mr-1.5 inline h-4 w-4 animate-spin" /> : myReaction ? <span className="mr-1.5">{({ like: "👍", celebrate: "🎉", support: "🤝", love: "❤️", insightful: "💡" } as Record<ReactionType, string>)[myReaction]}</span> : <ThumbsUp className="mr-1.5 inline h-4 w-4" />}
+            {myReaction ? myReaction[0].toUpperCase() + myReaction.slice(1) : "Like"}
+          </button>
+        </div>
+        <button type="button" onClick={() => { setShowComments(true); setCommentSheet(true); }} className="flex-1 rounded-lg py-2 text-sm font-bold text-slate-500 transition hover:bg-primarySoft">
+          <MessageCircle className="mr-1.5 inline h-4 w-4" />Comment
         </button>
-        <button
-          onClick={() => setShowComments(!showComments)}
-          className="flex-1 rounded-lg py-2 text-sm font-bold text-slate-500 transition hover:bg-primarySoft"
-        >
-          <MessageCircle className="mr-2 inline h-4 w-4" />
-          Comment
+        <button type="button" onClick={() => userId ? setRepostOpen(true) : onError("Sign in to repost.")} className="flex-1 rounded-lg py-2 text-sm font-bold text-slate-500 transition hover:bg-primarySoft">
+          <Repeat2 className="mr-1.5 inline h-4 w-4" />Repost
         </button>
-        <button
-          onClick={() => void sharePost()}
-          className="flex-1 rounded-lg py-2 text-sm font-bold text-slate-500 transition hover:bg-primarySoft"
-        >
-          <Share2 className="mr-2 inline h-4 w-4" />
-          Share
-        </button>
-        <button
-          onClick={() => void toggleSave()}
-          className={`flex-1 rounded-lg py-2 text-sm font-bold transition hover:bg-primarySoft ${
-            post.saved ? "text-primary" : "text-slate-500"
-          }`}
-        >
-          {saveBusy ? (
-            <LoaderCircle className="mr-2 inline h-4 w-4 animate-spin" />
-          ) : (
-            <Bookmark className={`mr-2 inline h-4 w-4 ${post.saved ? "fill-current" : ""}`} />
-          )}
-          {post.saved ? "Saved" : "Save"}
+        <button type="button" onClick={() => userId ? void openSend() : void sharePost()} className="flex-1 rounded-lg py-2 text-sm font-bold text-slate-500 transition hover:bg-primarySoft">
+          <Send className="mr-1.5 inline h-4 w-4" />Send
         </button>
       </div>
+      {repostOpen && (
+        <Sheet title="Repost" onClose={() => setRepostOpen(false)}>
+          <button type="button" onClick={() => void doRepost(false)} className="flex w-full items-center gap-3 rounded-xl p-3 text-left hover:bg-[#fbf9f4]">
+            <Repeat2 className="h-6 w-6 text-[#4c6b3c]" />
+            <span><strong className="block text-sm">Repost instantly</strong><span className="text-xs text-slate-500">Share this post with your network right away.</span></span>
+          </button>
+          <div className="mt-3 border-t border-[#f0ece2] pt-4">
+            <label className="text-sm font-bold">Repost with your thoughts</label>
+            <textarea value={repostText} onChange={(e) => setRepostText(e.target.value)} maxLength={1000} placeholder="What do you think about this?" className="mt-2 min-h-24 w-full resize-none rounded-xl border border-[#e3ddd0] p-3 text-sm outline-none focus:border-[#8fa77a]" />
+            <button type="button" disabled={!repostText.trim()} onClick={() => void doRepost(true)} className="mt-3 w-full rounded-full bg-[#3d2f45] py-2.5 text-sm font-bold text-white disabled:opacity-40">Post</button>
+          </div>
+        </Sheet>
+      )}
+      {sendOpen && (
+        <Sheet title="Send this post" onClose={() => setSendOpen(false)}>
+          <input value={sendQuery} onChange={(e) => setSendQuery(e.target.value)} placeholder="Search conversations…" aria-label="Search conversations" className="h-11 w-full rounded-lg border border-[#e3ddd0] bg-[#fbf9f4] px-3 text-sm outline-none focus:border-[#8fa77a] focus:bg-white" />
+          <div className="mt-3 max-h-80 space-y-1 overflow-y-auto">
+            {conversations.filter((c) => !sendQuery.trim() || c.other.name.toLowerCase().includes(sendQuery.trim().toLowerCase())).map((c) => (
+              <button key={c.id} type="button" onClick={() => void sendTo(c.other)} className="flex w-full items-center gap-3 rounded-xl p-2.5 text-left hover:bg-[#fbf9f4]">
+                <Avatar author={c.other} />
+                <span className="min-w-0"><strong className="block truncate text-sm">{c.other.company_name || c.other.name}</strong><span className="block truncate text-xs text-slate-500">{c.other.headline || c.other.role}</span></span>
+                <Send className="ml-auto h-4 w-4 shrink-0 text-[#4c6b3c]" />
+              </button>
+            ))}
+            {conversations.length === 0 && <p className="p-4 text-center text-sm text-slate-500">No conversations yet. <a href="/network" className="font-bold text-[#4c6b3c] underline">Find people</a> or <button type="button" onClick={() => { setSendOpen(false); void sharePost(); }} className="font-bold text-[#4c6b3c] underline">copy the link</button>.</p>}
+          </div>
+          <button type="button" onClick={() => { setSendOpen(false); void copyLink(); }} className="mt-3 w-full rounded-full border border-[#c9c4b8] py-2.5 text-sm font-bold text-[#55525b]">Copy link instead</button>
+        </Sheet>
+      )}
+      {commentSheet && (
+        <Sheet title={`Comments (${post.comments.length})`} onClose={() => setCommentSheet(false)}>
+          <div className="max-h-[55dvh] space-y-3 overflow-y-auto">
+            {post.comments.length === 0 && <p className="text-sm text-slate-400">No comments yet. Start the conversation.</p>}
+            {post.comments.map((item) => (
+              <div key={item.id} className="flex items-start gap-3 rounded-xl bg-slate-50 p-3 text-sm">
+                <Avatar author={item.author} />
+                <div className="min-w-0">
+                  {item.author?.id ? <a href={`/u/${item.author.id}`} className="font-bold hover:underline">{item.author.name}</a> : <strong>{item.author?.name || "Member"}</strong>}
+                  {item.created_at && <small className="ml-2 text-xs text-slate-400">{timeAgo(item.created_at)}</small>}
+                  <p className="mt-1 whitespace-pre-wrap text-slate-600">{item.body}</p>
+                </div>
+              </div>
+            ))}
+          </div>
+          {userId ? (
+            <form onSubmit={addComment} className="mt-4 flex gap-2 border-t border-[#f0ece2] pt-4">
+              <input autoFocus maxLength={1000} value={comment} onChange={(e) => setComment(e.target.value)} placeholder="Add a comment…" aria-label="Add a comment" className="min-w-0 flex-1 rounded-full border border-[#e3ddd0] px-4 py-2.5 text-sm outline-none focus:border-[#8fa77a]" />
+              <button disabled={commentBusy || !comment.trim()} className="rounded-full bg-[#3d2f45] px-5 text-sm font-bold text-white disabled:opacity-40">{commentBusy ? "…" : "Post"}</button>
+            </form>
+          ) : <a href="/auth" className="mt-4 block rounded-lg bg-slate-100 p-3 text-center text-sm font-bold text-primary">Sign in to comment</a>}
+        </Sheet>
+      )}
       {showComments && (
         <div className="border-t border-slate-100 p-5">
           {post.comments.length === 0 && (
@@ -1205,12 +1405,14 @@ function PostComposer({
   user,
   initialType,
   article = false,
+  initialKind = "post",
   onClose,
   onCreated,
 }: {
   user: ProfileRow;
   initialType: PostType;
   article?: boolean;
+  initialKind?: string;
   onClose: () => void;
   onCreated: (post: Post) => void;
 }) {
@@ -1223,6 +1425,14 @@ function PostComposer({
   const [progress, setProgress] = useState(0);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
+  const [kind, setKind] = useState(initialKind);
+  const [audience, setAudience] = useState<"anyone" | "connections">("anyone");
+  const [scheduleAt, setScheduleAt] = useState("");
+  const [showSchedule, setShowSchedule] = useState(false);
+  const [pollOptions, setPollOptions] = useState<string[]>(["", ""]);
+  const [eventAt, setEventAt] = useState("");
+  const [eventLocation, setEventLocation] = useState("");
+  const [linkUrl, setLinkUrl] = useState("");
 
   useEffect(() => {
     try {
@@ -1266,10 +1476,12 @@ function PostComposer({
     event.preventDefault();
     if (saving) return;
     setError("");
-    if (!body.trim() || ((postType !== "post" || article) && !title.trim())) {
-      setError(article ? "Add an article title and write your article." : "Add the content and a title for this post type.");
+    if (!body.trim() || ((postType !== "post" || article || kind === "article" || kind === "event") && !title.trim())) {
+      setError(article || kind === "article" ? "Add an article title and write your article." : "Add the content and a title for this post type.");
       return;
     }
+    if (kind === "poll" && pollOptions.filter((o) => o.trim()).length < 2) { setError("Add at least two poll options."); return; }
+    if (showSchedule && scheduleAt && new Date(scheduleAt).getTime() <= Date.now()) { setError("Schedule a future time."); return; }
     if ((postType === "gig" || postType === "request") && price && Number(price) < 0) {
       setError("Price cannot be negative.");
       return;
@@ -1283,7 +1495,7 @@ function PostComposer({
         media.push({
           url,
           name: file.name,
-          type: file.type.startsWith("video/") ? "video" : "image",
+          type: file.type.startsWith("video/") ? "video" : file.type === "application/pdf" ? "document" : "image",
         });
         setProgress(Math.round(((index + 1) / files.length) * 75));
       }
@@ -1296,6 +1508,13 @@ function PostComposer({
           price: price ? Number(price) : null,
           skills: postType === "post" ? [] : skillsText.split(",").map((skill) => skill.trim()).filter(Boolean).slice(0, 15),
           media,
+          kind,
+          audience,
+          scheduled_at: showSchedule && scheduleAt ? new Date(scheduleAt).toISOString() : null,
+          poll_options: kind === "poll" ? pollOptions.map((o) => o.trim()).filter(Boolean) : undefined,
+          event_at: kind === "event" && eventAt ? new Date(eventAt).toISOString() : undefined,
+          event_location: kind === "event" ? eventLocation.trim() || undefined : undefined,
+          link_url: linkUrl.trim() || undefined,
         }),
       });
       setProgress(100);
@@ -1334,12 +1553,19 @@ function PostComposer({
         initial={{ opacity: 0, y: 20 }}
         animate={{ opacity: 1, y: 0 }}
         onSubmit={submit}
-        className="max-h-[92vh] w-full max-w-xl overflow-auto rounded-t-2xl bg-white p-5 shadow-2xl sm:rounded-2xl sm:p-6"
+        className="h-[100dvh] w-full max-w-xl overflow-auto bg-white p-5 shadow-2xl sm:h-auto sm:max-h-[92vh] sm:rounded-2xl sm:p-6"
       >
         <div className="flex items-center justify-between">
           <div>
             <p className="text-xs font-bold uppercase tracking-[.18em] text-emerald-700">Create</p>
-            <h2 className="font-display text-2xl font-bold">{article ? "Write an article" : "Share with the community"}</h2>
+            <h2 className="font-display text-2xl font-bold">{article || kind === "article" ? "Write an article" : "Share with the community"}</h2>
+            <div className="mt-2 flex items-center gap-2 text-sm">
+              <span className="font-semibold text-[#55525b]">{user.name}</span>
+              <select value={audience} onChange={(e) => setAudience(e.target.value as "anyone" | "connections")} aria-label="Post audience" className="rounded-full border border-[#c9c4b8] bg-white px-2.5 py-1 text-xs font-bold text-[#3d2f45] outline-none">
+                <option value="anyone">🌐 Anyone</option>
+                <option value="connections">👥 Connections only</option>
+              </select>
+            </div>
           </div>
           <button type="button" onClick={onClose} aria-label="Close">
             <X className="h-5 w-5 text-slate-400" />
@@ -1359,7 +1585,13 @@ function PostComposer({
             </button>
           ))}
         </div>
-        {(postType !== "post" || article) && (
+        <div className="mt-2 flex gap-2 overflow-auto" aria-label="Post kind">
+          {([["post", "Post"], ["video", "Video"], ["photo", "Photo"], ["article", "Article"], ["event", "Event"], ["celebration", "Celebration"], ["opportunity", "Opportunity"], ["poll", "Poll"], ["document", "Document"]] as const).map(([value, label]) => (
+            <button type="button" key={value} onClick={() => { setKind(value); if (value === "opportunity") setPostType("gig"); }}
+              className={`shrink-0 rounded-full px-3 py-1.5 text-xs font-bold ${kind === value ? "bg-[#3d2f45] text-white" : "bg-[#fbf9f4] text-[#55525b] ring-1 ring-[#e3ddd0]"}`}>{label}</button>
+          ))}
+        </div>
+        {(postType !== "post" || article || kind === "article" || kind === "event") && (
           <input
             maxLength={120}
             value={title}
@@ -1391,6 +1623,21 @@ function PostComposer({
             <p className="mt-1 text-xs text-slate-400">Students with these skills will see this first in their feed, with the match shown.</p>
           </div>
         )}
+        {kind === "poll" && (
+          <div className="mt-3 space-y-2">
+            {pollOptions.map((option, index) => (
+              <input key={index} value={option} maxLength={120} onChange={(e) => setPollOptions(pollOptions.map((o, i) => i === index ? e.target.value : o))} placeholder={`Option ${index + 1}`} className="w-full rounded-xl border border-slate-200 px-4 py-2.5 text-sm outline-none focus:border-emerald-600" />
+            ))}
+            {pollOptions.length < 4 && <button type="button" onClick={() => setPollOptions([...pollOptions, ""])} className="text-sm font-bold text-[#4c6b3c] hover:underline">+ Add option</button>}
+          </div>
+        )}
+        {kind === "event" && (
+          <div className="mt-3 grid gap-2 sm:grid-cols-2">
+            <label className="text-sm font-semibold">Event date &amp; time<input type="datetime-local" value={eventAt} onChange={(e) => setEventAt(e.target.value)} className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm outline-none focus:border-emerald-600" /></label>
+            <label className="text-sm font-semibold">Location<input value={eventLocation} onChange={(e) => setEventLocation(e.target.value)} maxLength={160} placeholder="City / online" className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm outline-none focus:border-emerald-600" /></label>
+          </div>
+        )}
+        <input value={linkUrl} onChange={(e) => setLinkUrl(e.target.value)} maxLength={500} placeholder="Add a link (optional, https://…)" aria-label="Link" className="mt-3 w-full rounded-xl border border-slate-200 px-4 py-2.5 text-sm outline-none focus:border-emerald-600" />
         <textarea
           required
           maxLength={3000}
@@ -1407,8 +1654,8 @@ function PostComposer({
         />
         <p className="mt-1 text-right text-xs text-slate-400">{body.length}/3000</p>
         <label className="mt-4 flex cursor-pointer items-center justify-center gap-2 rounded-xl border border-dashed border-emerald-300 bg-emerald-50 p-4 text-sm font-bold text-emerald-800">
-          <Upload className="h-4 w-4" /> Add photos or videos
-          <input type="file" multiple accept="image/jpeg,image/png,image/webp,video/mp4,video/webm,video/quicktime" onChange={(event) => void chooseFiles(event)} className="hidden" />
+          <Upload className="h-4 w-4" /> {kind === "document" ? "Add a document (PDF)" : kind === "video" ? "Add a video" : kind === "photo" ? "Add photos" : "Add photos, videos or a document"}
+          <input type="file" multiple accept="image/jpeg,image/png,image/webp,video/mp4,video/webm,video/quicktime,application/pdf" onChange={(event) => void chooseFiles(event)} className="hidden" />
         </label>
         {files.length > 0 && (
           <div className="mt-3 flex flex-wrap gap-2">
@@ -1436,11 +1683,16 @@ function PostComposer({
           </div>
         )}
         {error && <p className="mt-3 rounded-lg bg-red-50 p-3 text-sm font-semibold text-red-700">{error}</p>}
+        <div className="mt-4 flex items-center gap-2">
+          <button type="button" onClick={() => setShowSchedule(!showSchedule)} aria-label="Schedule post" title="Schedule post" className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-full border ${showSchedule ? "border-[#4c6b3c] bg-[#eef4e8] text-[#2f5d3a]" : "border-[#e3ddd0] text-[#55525b]"}`}><CalendarClock className="h-5 w-5" /></button>
+          {showSchedule && <input type="datetime-local" value={scheduleAt} onChange={(e) => setScheduleAt(e.target.value)} aria-label="Schedule time" className="min-w-0 flex-1 rounded-xl border border-slate-200 px-3 py-2.5 text-sm outline-none focus:border-emerald-600" />}
+        </div>
+        {showSchedule && scheduleAt && <p className="mt-2 text-xs font-semibold text-[#55525b]">Will publish {new Date(scheduleAt).toLocaleString()} — only you can see it until then.</p>}
         <button
-          disabled={saving}
-          className="mt-5 flex w-full items-center justify-center gap-2 rounded-xl bg-slate-900 py-3.5 text-sm font-bold text-white transition hover:bg-emerald-800 disabled:opacity-60"
+          disabled={saving || !body.trim() || ((postType !== "post" || article || kind === "article" || kind === "event") && !title.trim()) || (kind === "poll" && pollOptions.filter((o) => o.trim()).length < 2)}
+          className="mt-4 flex w-full items-center justify-center gap-2 rounded-full bg-[#3d2f45] py-3.5 text-sm font-bold text-white transition hover:bg-[#2e2336] disabled:cursor-not-allowed disabled:bg-[#c9c4b8] disabled:opacity-70"
         >
-          {saving ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />} Publish
+          {saving ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />} {showSchedule && scheduleAt ? "Schedule" : "Post"}
         </button>
       </motion.form>
     </div>

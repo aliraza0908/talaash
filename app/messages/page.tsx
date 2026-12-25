@@ -3,7 +3,8 @@
 import { FormEvent, KeyboardEvent, useCallback, useEffect, useRef, useState } from "react";
 import { sizedImage } from "@/lib/client";
 import Link from "next/link";
-import { ArrowLeft, Download, FileText, LoaderCircle, MessageCircle, Paperclip, Send, UserRound, X } from "lucide-react";
+import { ArrowLeft, BellOff, Download, FileText, Flag, LoaderCircle, MessageCircle, MoreHorizontal, Paperclip, PenSquare, Search, Send, ShieldBan, Trash2, UserRound, X } from "lucide-react";
+import { Sheet, isActiveNow, presenceLabel } from "@/components/actionmap";
 import { downloadPdfAttachment, uploadAttachmentToCloudinary } from "@/lib/cloudinary";
 import { validateUploadFile } from "@/lib/client";
 import { ApiError, apiFetch, normalizePerson, timeAgo, type Person } from "@/lib/gigs";
@@ -16,6 +17,7 @@ type Conversation = {
   last_message: string;
   unread: number;
   updated_at: string;
+  muted?: boolean;
 };
 type Message = {
   id: string;
@@ -49,6 +51,7 @@ function normalizeConversation(raw: unknown): Conversation | null {
         : String((last as Record<string, unknown> | null)?.body ?? ""),
     unread: typeof r.unread === "number" ? r.unread : Number(r.unread || 0),
     updated_at: String(r.updated_at ?? r.updatedAt ?? ""),
+    muted: Boolean(r.muted),
   };
 }
 
@@ -91,6 +94,11 @@ export default function MessagesPage() {
   const threadRef = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const [pendingFile, setPendingFile] = useState<File | null>(null);
+  const [composeOpen, setComposeOpen] = useState(false);
+  const [composeQuery, setComposeQuery] = useState("");
+  const [composePeople, setComposePeople] = useState<Person[]>([]);
+  const [detailsOpen, setDetailsOpen] = useState(false);
+  const [notice, setNotice] = useState("");
   const nearBottomRef = useRef(true);
   const firstLoadRef = useRef(true);
 
@@ -155,6 +163,8 @@ export default function MessagesPage() {
     let cancelled = false;
     const params = new URLSearchParams(window.location.search);
     const toId = params.get("to") || params.get("user");
+    const draftParam = params.get("draft");
+    if (draftParam) setDraft(draftParam.slice(0, 500));
     async function init() {
       const result = await fetchOwnProfile();
       if (cancelled) return;
@@ -312,6 +322,51 @@ export default function MessagesPage() {
     }
   }
 
+  useEffect(() => {
+    if (!composeOpen) return;
+    const term = composeQuery.trim();
+    const timer = window.setTimeout(async () => {
+      try {
+        if (term.length >= 2) {
+          const payload = await apiFetch<{ people?: unknown[] }>(`/api/search?q=${encodeURIComponent(term)}`);
+          setComposePeople((payload.people || []).map(normalizePerson).filter((person) => person.id && person.id !== userId));
+        } else {
+          const payload = await apiFetch<{ users?: unknown[] }>("/api/users/discover");
+          setComposePeople((payload.users || []).map(normalizePerson).filter((person) => person.id && person.id !== userId).slice(0, 12));
+        }
+      } catch { setComposePeople([]); }
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [composeOpen, composeQuery, userId]);
+
+  async function conversationAction(action: "mute" | "unmute" | "delete") {
+    if (!selectedId) return;
+    try {
+      await apiFetch(`/api/messages/${selectedId}`, { method: "PATCH", body: JSON.stringify({ action }) });
+      if (action === "delete") {
+        setConversations((cur) => cur.filter((c) => c.id !== selectedId));
+        setSelectedId(null); setTarget(null); setMessages([]);
+        setNotice("Conversation deleted for you. It will reappear if they message again.");
+      } else {
+        setConversations((cur) => cur.map((c) => c.id === selectedId ? { ...c, muted: action === "mute" } : c));
+        setNotice(action === "mute" ? "Notifications muted for this conversation." : "Notifications on.");
+      }
+      setDetailsOpen(false);
+    } catch (err) { setError(err instanceof Error ? err.message : "That could not be done."); }
+  }
+  async function safetyAction(action: "block" | "report") {
+    const otherId = selected?.id;
+    if (!otherId) return;
+    if (action === "block" && !window.confirm(`Block ${selected?.name}? They will not be able to message or connect with you.`)) return;
+    let reason = "";
+    if (action === "report") { reason = window.prompt("Why are you reporting this person?") || ""; if (reason.trim().length < 5) return; }
+    try {
+      await apiFetch("/api/safety", { method: "POST", body: JSON.stringify(action === "report" ? { action, target_type: "user", target_id: otherId, reason } : { action, user_id: otherId }) });
+      setDetailsOpen(false);
+      setNotice(action === "report" ? "Report sent. Talaash will review it." : "Blocked. This person cannot message or connect with you.");
+    } catch (err) { setError(err instanceof Error ? err.message : "That could not be done."); }
+  }
+
   const selectedConversation = conversations.find((item) => item.id === selectedId);
   const selected = selectedConversation?.other || target;
   const showThread = Boolean(selectedId || target);
@@ -342,7 +397,11 @@ export default function MessagesPage() {
               <p className="text-xs font-bold uppercase tracking-[.18em] text-[#756548]">
                 Good work starts with a conversation
               </p>
-              <h1 className="mt-2 text-2xl font-normal">Messages</h1>
+              <div className="mt-2 flex items-center justify-between">
+                <h1 className="text-2xl font-normal">Messages</h1>
+                <button type="button" aria-label="New message" title="New message" onClick={() => setComposeOpen(true)} className="flex h-10 w-10 items-center justify-center rounded-full text-[#756548] hover:bg-[#f0f1e8]"><PenSquare className="h-5 w-5" /></button>
+              </div>
+              {notice && <p className="mt-3 rounded-lg bg-emerald-50 p-2.5 text-xs font-semibold text-emerald-800">{notice}</p>}
             </div>
             {loading ? (
               <LoaderCircle className="m-6 h-5 w-5 animate-spin text-[#756548]" />
@@ -371,20 +430,26 @@ export default function MessagesPage() {
                     selectedId === conversation.id ? "bg-[#f0f1e8]" : "hover:bg-[#fafaf5]"
                   }`}
                 >
-                  <Avatar person={conversation.other} />
+                  <span className="relative shrink-0">
+                    <Avatar person={conversation.other} />
+                    {isActiveNow(conversation.other.last_active_at) && <span className="absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full border-2 border-white bg-emerald-500" aria-label="Active now" />}
+                  </span>
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate text-sm font-bold">
-                      {conversation.other.name || "Member"}
+                    <span className={`block truncate text-sm ${conversation.unread > 0 ? "font-extrabold text-[#29282d]" : "font-bold"}`}>
+                      {conversation.other.company_name || conversation.other.name || "Member"}
+                      {conversation.muted && <BellOff className="ml-1.5 inline h-3.5 w-3.5 text-[#9b989e]" />}
                     </span>
                     {conversation.last_message && (
-                      <span className="block truncate text-xs text-[#8b8890]">
+                      <span className={`block truncate text-xs ${conversation.unread > 0 ? "font-bold text-[#3c3a40]" : "text-[#8b8890]"}`}>
                         {conversation.last_message}
                       </span>
                     )}
+                    {presenceLabel(conversation.other.last_active_at) && <span className="block text-[11px] text-[#9b989e]">{presenceLabel(conversation.other.last_active_at)}</span>}
                   </span>
                   {conversation.unread > 0 && (
-                    <span className="rounded-full bg-[#756548] px-2 py-0.5 text-[10px] font-bold text-white">
-                      {conversation.unread}
+                    <span className="flex shrink-0 items-center gap-1.5">
+                      <span className="h-2.5 w-2.5 rounded-full bg-[#4c6b3c]" />
+                      <span className="rounded-full bg-[#4c6b3c] px-2 py-0.5 text-[10px] font-bold text-white">{conversation.unread}</span>
                     </span>
                   )}
                 </button>
@@ -407,17 +472,19 @@ export default function MessagesPage() {
               >
                 <ArrowLeft className="h-5 w-5 text-[#756548]" />
               </button>
-              <Avatar person={selected} />
-              <div>
-                <h2 className="font-bold">{selected?.id ? <Link href={`/u/${selected.id}`} className="hover:underline">{selected.name}</Link> : selected?.name || "Select a conversation"}</h2>
-                <p className="text-xs text-[#8b8890]">
-                  {selected && !selectedId
-                    ? "New conversation"
-                    : selected?.role
-                      ? `${selected.role} · Private conversation`
-                      : "Private conversation"}
+              <span className="relative shrink-0">
+                <Avatar person={selected} />
+                {isActiveNow(selected?.last_active_at) && <span className="absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full border-2 border-white bg-emerald-500" />}
+              </span>
+              <div className="min-w-0 flex-1">
+                <h2 className="truncate font-bold">{selected?.id ? <Link href={`/u/${selected.id}`} className="hover:underline">{selected.company_name || selected.name}</Link> : selected?.name || "Select a conversation"}</h2>
+                <p className="truncate text-xs text-[#8b8890]">
+                  {presenceLabel(selected?.last_active_at) || (selected && !selectedId ? "New conversation" : selected?.headline || (selected?.role ? `${selected.role} · Private conversation` : "Private conversation"))}
                 </p>
               </div>
+              {selected && (
+                <button type="button" aria-label="Conversation details" title="Conversation details" onClick={() => setDetailsOpen(true)} className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-[#625f69] hover:bg-[#f0f1e8]"><MoreHorizontal className="h-5 w-5" /></button>
+              )}
             </div>
             {error && (
               <p className="m-4 rounded-lg bg-red-50 p-3 text-sm font-semibold text-red-700">
@@ -578,6 +645,54 @@ export default function MessagesPage() {
           </section>
         </div>
       </main>
+      {composeOpen && (
+        <Sheet title="New message" onClose={() => setComposeOpen(false)}>
+          <div className="relative">
+            <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#8d8a91]" />
+            <input autoFocus value={composeQuery} onChange={(e) => setComposeQuery(e.target.value)} maxLength={100} placeholder="Search people by name, skill, institute…" aria-label="Search people" className="h-11 w-full rounded-lg border border-[#e3ddd0] bg-[#fbf9f4] pl-9 pr-3 text-sm outline-none focus:border-[#8fa77a] focus:bg-white" />
+          </div>
+          <div className="mt-3 max-h-80 space-y-1 overflow-y-auto">
+            {composePeople.map((person) => (
+              <button key={person.id} type="button" onClick={() => {
+                const existing = conversations.find((c) => c.other.id === person.id);
+                if (existing) { setSelectedId(existing.id); setTarget(existing.other); }
+                else { setSelectedId(null); setTarget(person); setMessages([]); }
+                setComposeOpen(false); setComposeQuery("");
+              }} className="flex w-full items-center gap-3 rounded-xl p-2.5 text-left hover:bg-[#fbf9f4]">
+                <Avatar person={person} />
+                <span className="min-w-0 flex-1">
+                  <strong className="block truncate text-sm">{person.company_name || person.name}</strong>
+                  <span className="block truncate text-xs text-[#77747b]">{person.headline || [person.role === "Client" ? person.industry : person.degree?.replace("Other: ", ""), person.institute?.replace("Other: ", ""), person.city].filter(Boolean).join(" · ") || person.role}</span>
+                </span>
+                {presenceLabel(person.last_active_at) && <span className="shrink-0 text-[11px] font-semibold text-[#4c6b3c]">{presenceLabel(person.last_active_at)}</span>}
+              </button>
+            ))}
+            {composePeople.length === 0 && <p className="p-4 text-center text-sm text-[#77747b]">{composeQuery.trim().length >= 2 ? "No people match that search." : "Start typing to find someone."}</p>}
+          </div>
+        </Sheet>
+      )}
+      {detailsOpen && selected && (
+        <Sheet title="Conversation details" onClose={() => setDetailsOpen(false)}>
+          <div className="flex flex-col items-center text-center">
+            <Avatar person={selected} />
+            <p className="mt-3 font-bold">{selected.company_name || selected.name}</p>
+            <p className="text-sm text-[#77747b]">{presenceLabel(selected.last_active_at) || selected.headline || selected.role}</p>
+            {selected.id && <Link href={`/u/${selected.id}`} className="mt-2 text-sm font-bold text-[#4c6b3c] hover:underline">View profile</Link>}
+          </div>
+          <div className="mt-5 space-y-1 text-sm">
+            {selectedId && (
+              <button type="button" onClick={() => void conversationAction(selectedConversation?.muted ? "unmute" : "mute")} className="flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left font-semibold hover:bg-[#fbf9f4]">
+                <BellOff className="h-5 w-5 text-[#756548]" />{selectedConversation?.muted ? "Unmute notifications" : "Mute notifications"}
+              </button>
+            )}
+            <button type="button" onClick={() => void safetyAction("report")} className="flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left font-semibold hover:bg-[#fbf9f4]"><Flag className="h-5 w-5 text-[#756548]" />Report</button>
+            <button type="button" onClick={() => void safetyAction("block")} className="flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left font-semibold text-red-700 hover:bg-red-50"><ShieldBan className="h-5 w-5" />Block</button>
+            {selectedId && (
+              <button type="button" onClick={() => { if (window.confirm("Delete this conversation for you?")) void conversationAction("delete"); }} className="flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left font-semibold text-red-700 hover:bg-red-50"><Trash2 className="h-5 w-5" />Delete conversation</button>
+            )}
+          </div>
+        </Sheet>
+      )}
     </AppShell>
   );
 }

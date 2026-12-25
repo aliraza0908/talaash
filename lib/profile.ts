@@ -28,7 +28,7 @@ export type ProfileSuggestion = {
   id: string; name: string; role: string; avatar_url: string | null;
   company_name: string | null; industry: string | null; institute: string | null;
   degree?: string | null; city: string | null; skills?: string[];
-  username: string | null; headline: string | null; reason?: string;
+  username: string | null; headline: string | null; reason?: string; connection_status?: string | null; connection_id?: string | null;
 };
 export type ProfileRow = {
   username?: string | null;
@@ -42,7 +42,21 @@ export type ProfileRow = {
   following_count?: number;
   interests?: ProfileSuggestion[];
   suggestions?: ProfileSuggestion[];
-  dashboard?: { profile_views: number; post_impressions: number; search_appearances: number } | null;
+  dashboard?: { profile_views: number; post_impressions: number; search_appearances: number;
+    viewers?: { person: { id: string; name: string; avatar_url: string | null; headline: string | null; role: string }; at: string | null }[];
+    impression_posts?: { post_id: string; title: string; count: number }[];
+    searchers?: { person: { id: string; name: string; avatar_url: string | null; headline: string | null; role: string }; at: string | null }[];
+  } | null;
+  featured?: { kind: string; title: string; url: string | null; post_id: string | null; media_url: string | null }[];
+  courses?: { name: string; provider: string | null }[];
+  education_extra?: { school: string; degree: string | null; period: string | null }[];
+  recommendations?: { from_id: string | null; from_name: string; from_avatar_url: string | null; text: string; created_at: string | null }[];
+  website?: string | null;
+  birthday_month?: number | null;
+  birthday_day?: number | null;
+  show_birthday?: boolean;
+  joined_at?: string | null;
+  last_active_at?: string | null;
   id: string;
   name: string;
   email: string | null;
@@ -158,6 +172,16 @@ export function normalizeProfile(raw: unknown): ProfileRow | null {
     dashboard: r.dashboard && typeof r.dashboard === "object"
       ? (r.dashboard as ProfileRow["dashboard"])
       : null,
+    featured: Array.isArray(r.featured) ? (r.featured as ProfileRow["featured"]) : [],
+    courses: Array.isArray(r.courses) ? (r.courses as ProfileRow["courses"]) : [],
+    education_extra: Array.isArray(r.education_extra) ? (r.education_extra as ProfileRow["education_extra"]) : [],
+    recommendations: Array.isArray(r.recommendations) ? (r.recommendations as ProfileRow["recommendations"]) : [],
+    website: str(r.website),
+    birthday_month: typeof r.birthday_month === "number" ? r.birthday_month : null,
+    birthday_day: typeof r.birthday_day === "number" ? r.birthday_day : null,
+    show_birthday: Boolean(r.show_birthday),
+    joined_at: str(r.joined_at),
+    last_active_at: str(r.last_active_at),
     phone: str(r.phone),
     show_phone: Boolean(r.show_phone),
     weekly_digest: Boolean(r.weekly_digest),

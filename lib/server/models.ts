@@ -91,6 +91,23 @@ const userSchema = new Schema({
     }],
     default: [],
   },
+  // LinkedIn action-map (25 Dec 2026): featured, courses, extra education,
+  // recommendations, catch-up signals, opportunity prefs, presence.
+  featured: { type: [{ kind: { type: String, enum: ["post","article","link","media"], default: "link" }, title: { type: String, maxlength: 140 }, url: { type: String, maxlength: 500 }, postId: { type: Schema.Types.ObjectId, ref: "Post" }, mediaUrl: { type: String, maxlength: 500 } }], default: [] },
+  courses: { type: [{ name: { type: String, maxlength: 140 }, provider: { type: String, maxlength: 100 } }], default: [] },
+  educationExtra: { type: [{ school: { type: String, maxlength: 140 }, degree: { type: String, maxlength: 140 }, period: { type: String, maxlength: 60 } }], default: [] },
+  recommendations: { type: [{ fromId: { type: Schema.Types.ObjectId, ref: "User" }, fromName: { type: String, maxlength: 80 }, fromAvatarUrl: { type: String, maxlength: 500 }, text: { type: String, maxlength: 1000 }, createdAt: { type: Date, default: Date.now } }], default: [] },
+  website: { type: String, maxlength: 300 },
+  birthdayMonth: { type: Number, min: 1, max: 12 },
+  birthdayDay: { type: Number, min: 1, max: 31 },
+  showBirthday: { type: Boolean, default: false },
+  lastActiveAt: { type: Date, default: null },
+  roleChangeAt: { type: Date, default: null },
+  roleChangeLabel: { type: String, maxlength: 200 },
+  hiddenPostIds: { type: [{ type: Schema.Types.ObjectId, ref: "Post" }], default: [] },
+  savedOppIds: { type: [{ type: Schema.Types.ObjectId, ref: "Opportunity" }], default: [] },
+  dismissedOppIds: { type: [{ type: Schema.Types.ObjectId, ref: "Opportunity" }], default: [] },
+  oppPrefs: { types: { type: [{ type: String, enum: ["scholarship","internship","job","gig"] }], default: [] }, keywords: { type: String, maxlength: 200 }, alerts: { type: Boolean, default: false } },
 }, { timestamps: true });
 
 // One roll number, one account per institute. Partial: only card students
@@ -122,6 +139,15 @@ const postSchema = new Schema({
   skills: { type: [{ type: String, maxlength: LIMITS.skill }], default: [] },
   media: { type: [{ url: { type: String, maxlength: LIMITS.mediaUrl }, type: { type: String, maxlength: LIMITS.mediaType }, name: { type: String, maxlength: LIMITS.mediaName } }], default: [] },
   likes: [{ type: Schema.Types.ObjectId, ref: "User" }],
+  reactions: { type: [{ userId: { type: Schema.Types.ObjectId, ref: "User" }, type: { type: String, enum: ["like","celebrate","support","love","insightful"], default: "like" } }], default: [] },
+  kind: { type: String, enum: ["post","article","event","celebration","poll","document","opportunity","video","photo"], default: "post", index: true },
+  audience: { type: String, enum: ["anyone","connections"], default: "anyone" },
+  scheduledAt: { type: Date, default: null, index: true },
+  repostOf: { type: Schema.Types.ObjectId, ref: "Post", default: null },
+  linkUrl: { type: String, maxlength: 500 },
+  eventAt: { type: Date, default: null },
+  eventLocation: { type: String, maxlength: 160 },
+  pollOptions: { type: [{ text: { type: String, maxlength: 120 }, votes: [{ type: Schema.Types.ObjectId, ref: "User" }] }], default: [] },
   comments: [{ authorId: { type: Schema.Types.ObjectId, ref: "User" }, body: { type: String, maxlength: LIMITS.comment }, createdAt: { type: Date, default: Date.now } }],
 }, { timestamps: true });
 postSchema.index({ createdAt: -1 });
@@ -136,6 +162,8 @@ connectionSchema.index({ requesterId: 1, receiverId: 1 }, { unique: true });
 const conversationSchema = new Schema({
   memberIds: [{ type: Schema.Types.ObjectId, ref: "User", index: true }],
   lastMessageAt: Date,
+  mutedBy: { type: [{ type: Schema.Types.ObjectId, ref: "User" }], default: [] },
+  hiddenFor: { type: [{ userId: { type: Schema.Types.ObjectId, ref: "User" }, at: { type: Date, default: Date.now } }], default: [] },
 }, { timestamps: true });
 
 const messageSchema = new Schema({

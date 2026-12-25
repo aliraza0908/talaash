@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Bell, Heart, LoaderCircle, MessageCircle, UserPlus } from "lucide-react";
+import { AtSign, Bell, BriefcaseBusiness, Heart, LoaderCircle, MessageCircle, MoreHorizontal, Repeat2, Sparkles, Trash2, UserPlus } from "lucide-react";
 import { ApiError, apiFetch, timeAgo } from "@/lib/gigs";
 import { sizedImage } from "@/lib/client";
 
@@ -38,6 +38,32 @@ function normalizeNotice(raw: unknown): Notice {
   };
 }
 
+export const NOTIF_FILTERS = [
+  { key: "all", label: "All" },
+  { key: "opportunities", label: "Opportunities" },
+  { key: "myposts", label: "My posts" },
+  { key: "mentions", label: "Mentions" },
+] as const;
+export function notifMatches(notice: Notice, filter: string): boolean {
+  if (filter === "all") return true;
+  if (filter === "opportunities") return ["opportunity", "opportunity_match", "application"].includes(notice.type);
+  if (filter === "myposts") return ["like", "comment", "repost", "client_post", "client_digest", "follow"].includes(notice.type);
+  if (filter === "mentions") return notice.type === "mention";
+  return true;
+}
+export function NotifIcon({ type }: { type: string }) {
+  const cls = "h-3 w-3 text-[#4c6b3c]";
+  if (type === "message") return <MessageCircle className={cls} />;
+  if (type === "mention") return <AtSign className={cls} />;
+  if (type === "repost") return <Repeat2 className={cls} />;
+  if (["opportunity", "opportunity_match", "application"].includes(type)) return <BriefcaseBusiness className={cls} />;
+  if (type.startsWith("recommendation")) return <Sparkles className={cls} />;
+  if (type === "like" || type === "comment") return <Heart className={cls} />;
+  return <UserPlus className={cls} />;
+}
+export type { Notice };
+export { normalizeNotice };
+
 export default function NotificationBell() {
   const [notices, setNotices] = useState<Notice[]>([]);
   const [unread, setUnread] = useState(0);
@@ -45,6 +71,8 @@ export default function NotificationBell() {
   const [signedOut, setSignedOut] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [filter, setFilter] = useState<string>("all");
+  const [menuId, setMenuId] = useState<string>("");
   const rootRef = useRef<HTMLDivElement>(null);
 
   const load = useCallback(async () => {
@@ -120,6 +148,16 @@ export default function NotificationBell() {
     }
   }
 
+  async function deleteNotice(id: string) {
+    setMenuId("");
+    setNotices((current) => current.filter((n) => n.id !== id));
+    try {
+      const payload = await apiFetch<{ unread?: number }>(`/api/notifications?id=${encodeURIComponent(id)}`, { method: "DELETE" });
+      if (typeof payload.unread === "number") setUnread(payload.unread);
+    } catch { void load(); }
+  }
+  const visibleNotices = notices.filter((n) => notifMatches(n, filter));
+
   return (
     <div className="relative" ref={rootRef}>
       <button
@@ -147,6 +185,12 @@ export default function NotificationBell() {
               </button>
             )}
           </div>
+          <div className="flex gap-1.5 overflow-x-auto border-b border-slate-100 px-3 py-2">
+            {NOTIF_FILTERS.map((f) => (
+              <button key={f.key} type="button" onClick={() => setFilter(f.key)} className={`shrink-0 rounded-full px-3 py-1 text-xs font-bold ${filter === f.key ? "bg-[#3d2f45] text-white" : "bg-[#fbf9f4] text-[#55525b] ring-1 ring-[#e3ddd0]"}`}>{f.label}</button>
+            ))}
+            <a href="/notifications" className="ml-auto shrink-0 px-2 py-1 text-xs font-bold text-[#4c6b3c] hover:underline">See all</a>
+          </div>
           <div className="max-h-80 overflow-auto">
             {signedOut ? (
               <p className="p-6 text-center text-sm text-slate-500">
@@ -159,10 +203,10 @@ export default function NotificationBell() {
               <p className="flex items-center justify-center gap-2 p-6 text-sm text-slate-500">
                 <LoaderCircle className="h-4 w-4 animate-spin" /> Loading...
               </p>
-            ) : notices.length === 0 ? (
-              <p className="p-6 text-center text-sm text-slate-500">You are all caught up.</p>
+            ) : visibleNotices.length === 0 ? (
+              <p className="p-6 text-center text-sm text-slate-500">{filter === "all" ? "You are all caught up." : "Nothing in this filter yet."}</p>
             ) : (
-              notices.map((notice) => (
+              visibleNotices.map((notice) => (
                 <a
                   key={notice.id}
                   href={notice.link || "#"}
@@ -171,8 +215,8 @@ export default function NotificationBell() {
                     if (!notice.read) void markRead(notice.id);
                     setOpen(false);
                   }}
-                  className={`flex gap-3 border-b border-slate-100 p-4 text-sm hover:bg-slate-50 ${
-                    notice.read ? "" : "bg-emerald-50/50"
+                  className={`relative flex gap-3 border-b border-slate-100 p-4 pr-10 text-sm hover:bg-slate-50 ${
+                    notice.read ? "text-slate-600" : "bg-[#eef4e8] font-semibold text-[#29282d]"
                   }`}
                 >
                   {notice.actor ? (
@@ -186,22 +230,10 @@ export default function NotificationBell() {
                         )}
                       </span>
                       <span className="absolute -bottom-1 -right-1 flex h-4 w-4 items-center justify-center rounded-full bg-white shadow">
-                        {notice.type === "message" ? (
-                          <MessageCircle className="h-3 w-3 text-emerald-700" />
-                        ) : notice.type === "like" || notice.type === "comment" ? (
-                          <Heart className="h-3 w-3 text-emerald-700" />
-                        ) : (
-                          <UserPlus className="h-3 w-3 text-emerald-700" />
-                        )}
+                        <NotifIcon type={notice.type} />
                       </span>
                     </span>
-                  ) : notice.type === "message" ? (
-                    <MessageCircle className="h-4 w-4 shrink-0 text-emerald-700" />
-                  ) : notice.type === "like" || notice.type === "comment" ? (
-                    <Heart className="h-4 w-4 shrink-0 text-emerald-700" />
-                  ) : (
-                    <UserPlus className="h-4 w-4 shrink-0 text-emerald-700" />
-                  )}
+                  ) : (<span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#eef4e8]"><NotifIcon type={notice.type} /></span>)}
                   <span className="min-w-0 flex-1">
                     <span className="block">{notice.text}</span>
                     {notice.created_at && (
@@ -211,6 +243,15 @@ export default function NotificationBell() {
                     )}
                   </span>
                   {!notice.read && <span className="mt-1 h-2 w-2 shrink-0 rounded-full bg-rose-600" />}
+                  <span className="absolute right-2 top-2">
+                    <button type="button" aria-label="Notification options" onClick={(event) => { event.preventDefault(); event.stopPropagation(); setMenuId(menuId === notice.id ? "" : notice.id); }} className="rounded-full p-1 text-slate-400 hover:bg-white"><MoreHorizontal className="h-4 w-4" /></button>
+                    {menuId === notice.id && (
+                      <span className="absolute right-0 top-7 z-10 block w-44 rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl">
+                        {!notice.read && <button type="button" onClick={(event) => { event.preventDefault(); event.stopPropagation(); setMenuId(""); void markRead(notice.id); }} className="block w-full rounded-lg px-3 py-2 text-left text-sm font-semibold hover:bg-slate-50">Mark as read</button>}
+                        <button type="button" onClick={(event) => { event.preventDefault(); event.stopPropagation(); void deleteNotice(notice.id); }} className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm font-semibold text-red-700 hover:bg-red-50"><Trash2 className="h-4 w-4" />Delete notification</button>
+                      </span>
+                    )}
+                  </span>
                 </a>
               ))
             )}

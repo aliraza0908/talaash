@@ -8,22 +8,25 @@ import { verificationGate } from "@/lib/server/student-verification";
 
 async function populatedConnection(id: unknown) {
   return Connection.findById(id)
-    .populate("requesterId", "name role avatarUrl verified institute studentVerificationMethod studentVerificationStatus")
-    .populate("receiverId", "name role avatarUrl verified institute studentVerificationMethod studentVerificationStatus")
+    .populate("requesterId", "name role avatarUrl verified institute headline city username companyName industry degree createdAt birthdayMonth birthdayDay showBirthday roleChangeAt roleChangeLabel lastActiveAt studentVerificationMethod studentVerificationStatus")
+    .populate("receiverId", "name role avatarUrl verified institute headline city username companyName industry degree createdAt birthdayMonth birthdayDay showBirthday roleChangeAt roleChangeLabel lastActiveAt studentVerificationMethod studentVerificationStatus")
     .lean();
 }
 
-export async function GET() {
+export async function GET(request: Request) {
   try {
     const me = await getAuthUser();
     if (!me) return unauthorized();
     await connectDb();
-    const connections = await Connection.find({
-      $or: [{ requesterId: me.id }, { receiverId: me.id }],
-    })
+    // ?user=<id>: that member's accepted connections (public list).
+    const userParam = new URL(request.url).searchParams.get("user");
+    const targetId = userParam && isValidId(userParam) ? userParam : me.id;
+    const connections = await Connection.find(targetId === me.id
+      ? { $or: [{ requesterId: me.id }, { receiverId: me.id }] }
+      : { status: "accepted", $or: [{ requesterId: targetId }, { receiverId: targetId }] })
       .sort({ createdAt: -1 })
-      .populate("requesterId", "name role avatarUrl verified institute studentVerificationMethod studentVerificationStatus")
-      .populate("receiverId", "name role avatarUrl verified institute studentVerificationMethod studentVerificationStatus")
+      .populate("requesterId", "name role avatarUrl verified institute headline city username companyName industry degree createdAt birthdayMonth birthdayDay showBirthday roleChangeAt roleChangeLabel lastActiveAt studentVerificationMethod studentVerificationStatus")
+      .populate("receiverId", "name role avatarUrl verified institute headline city username companyName industry degree createdAt birthdayMonth birthdayDay showBirthday roleChangeAt roleChangeLabel lastActiveAt studentVerificationMethod studentVerificationStatus")
       .lean();
     return NextResponse.json({ connections });
   } catch (error) {
@@ -145,4 +148,18 @@ export async function PATCH(request: Request) {
   } catch (error) {
     return serverError(error, "PATCH /api/connections");
   }
+}
+
+// Withdraw a sent request, decline a received one, or remove a connection.
+export async function DELETE(request: Request) {
+  try {
+    const me = await getAuthUser();
+    if (!me) return unauthorized();
+    const id = new URL(request.url).searchParams.get("id") || "";
+    if (!isValidId(id)) return NextResponse.json({ error: "Invalid request." }, { status: 400 });
+    await connectDb();
+    const deleted = await Connection.findOneAndDelete({ _id: id, $or: [{ requesterId: me.id }, { receiverId: me.id }] });
+    if (!deleted) return NextResponse.json({ error: "Connection not found." }, { status: 404 });
+    return NextResponse.json({ ok: true, removed: true });
+  } catch (error) { return serverError(error, "DELETE /api/connections"); }
 }

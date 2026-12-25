@@ -1,6 +1,9 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
+import AppShell from "@/components/AppShell";
+import { Sheet } from "@/components/actionmap";
+import { Bookmark, Settings2, X } from "lucide-react";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const TYPES = ["all", "scholarship", "internship", "job", "gig"] as const;
@@ -16,18 +19,33 @@ export default function OpportunitiesPage() {
   const [isAdmin, setIsAdmin] = useState(false);
   const [error, setError] = useState(""); const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState("");
+  const [tracker, setTracker] = useState<"all" | "recommended" | "saved" | "applied">("all");
+  const [detail, setDetail] = useState<any>(null);
+  const [prefsOpen, setPrefsOpen] = useState(false);
+  const [prefs, setPrefs] = useState<any>({ types: [], keywords: "", alerts: false });
+  const [search, setSearch] = useState("");
+  const [city, setCity] = useState("");
+  const [province, setProvince] = useState("");
+  const [freeOnly, setFreeOnly] = useState(false);
+  const [stipendOnly, setStipendOnly] = useState(false);
+  const [sortBy, setSortBy] = useState("deadline");
   const [form, setForm] = useState<any>({ type: "internship", title: "", description: "", organization: "", deadline: "", fee_pkr: 0, stipend_pkr: "", external_url: "", source_url: "", eligibility: { gender: "all", province: "", city: "", min_cgpa: "", degree: "", min_semester: "", max_semester: "" } });
 
   const load = useCallback(async () => {
     try {
       const q = new URLSearchParams({ scope }); if (type !== "all") q.set("type", type);
+      if (search.trim()) q.set("q", search.trim());
+      if (city.trim()) q.set("city", city.trim());
+      if (province) q.set("province", province);
+      if (freeOnly) q.set("free", "1");
+      if (stipendOnly) q.set("stipend", "1");
       const r = await fetch(`/api/opportunities?${q}`, { cache: "no-store" });
       const d = await r.json(); if (!r.ok) throw new Error(d.error || "Could not load.");
-      setItems(d.opportunities || []); setReports(d.reports || []); setIsAdmin(Boolean(d.is_admin)); setError("");
+      setItems(d.opportunities || []); setReports(d.reports || []); setIsAdmin(Boolean(d.is_admin)); if (d.prefs) setPrefs(d.prefs); setError("");
       const ra = await fetch("/api/opportunities?scope=applications", { cache: "no-store" });
       if (ra.ok) { const da = await ra.json(); setReceived(da.received || []); setMyApps(da.mine || []); }
     } catch (e: any) { setError(e.message); }
-  }, [scope, type]);
+  }, [scope, type, search, city, province, freeOnly, stipendOnly]);
   useEffect(() => { load(); }, [load]);
 
   async function act(body: any, okMsg?: string) {
@@ -41,8 +59,15 @@ export default function OpportunitiesPage() {
   const setF = (k: string, v: any) => setForm((f: any) => ({ ...f, [k]: v }));
   const setE = (k: string, v: any) => setForm((f: any) => ({ ...f, eligibility: { ...f.eligibility, [k]: v } }));
 
+  const visibleItems = items
+    .filter((o) => tracker === "all" ? !o.dismissed : tracker === "saved" ? o.saved : tracker === "applied" ? o.applied : o.recommended && !o.dismissed)
+    .sort((a, b) => sortBy === "newest" ? String(b.created_at || "").localeCompare(String(a.created_at || "")) : sortBy === "stipend" ? (b.stipend_pkr || 0) - (a.stipend_pkr || 0) : String(a.deadline).localeCompare(String(b.deadline)));
+  const savedCount = items.filter((o) => o.saved).length;
+  const appliedCount = myApps.length || items.filter((o) => o.applied).length;
+
   return (
-    <main className="mx-auto max-w-5xl px-4 py-8">
+    <AppShell active="Opportunities">
+    <main className="mx-auto max-w-5xl px-4 py-8 pb-28 lg:pb-10">
       <h1 className="text-3xl font-bold">Opportunities</h1>
       <p className="mt-2 text-sm text-neutral-600">Scholarships, internships, jobs and gigs with real deadlines. Expired opportunities are hidden automatically.</p>
       <div className="mt-4 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm font-medium text-amber-900">
@@ -57,9 +82,32 @@ export default function OpportunitiesPage() {
         {isAdmin && <button onClick={() => setScope("admin")} className={`rounded-full px-4 py-2 text-sm ${scope === "admin" ? "bg-red-700 text-white" : "bg-red-50"}`}>Admin: pending / expired / reports</button>}
       </div>
 
+      <div className="mt-5 flex flex-wrap items-center gap-2" role="tablist" aria-label="My tracker">
+        {([["all", "All"], ["recommended", "Recommended"], ["saved", `Saved (${savedCount})`], ["applied", `Applied (${appliedCount})`]] as const).map(([value, label]) => (
+          <button key={value} role="tab" aria-selected={tracker === value} onClick={() => setTracker(value)} className={`rounded-full px-4 py-2 text-sm font-bold ${tracker === value ? "bg-[#5b7a4e] text-white" : "bg-white text-neutral-600 ring-1 ring-neutral-200"}`}>{label}</button>
+        ))}
+        <button onClick={() => setPrefsOpen(true)} className="ml-auto inline-flex items-center gap-1.5 rounded-full border border-[#c9c4b8] bg-white px-4 py-2 text-sm font-bold text-[#55525b]"><Settings2 className="h-4 w-4" />Preferences &amp; alerts{prefs.alerts ? " · on" : ""}</button>
+      </div>
+      <div className="mt-4 grid grid-cols-2 gap-2 lg:grid-cols-4">
+        <input value={search} onChange={(e) => setSearch(e.target.value)} maxLength={100} placeholder="Search title, organization…" aria-label="Search opportunities" className="col-span-2 rounded-lg border bg-white p-2.5 text-sm lg:col-span-1" />
+        <input value={city} onChange={(e) => setCity(e.target.value)} maxLength={80} placeholder="City" aria-label="Filter by city" className="rounded-lg border bg-white p-2.5 text-sm" />
+        <select value={province} onChange={(e) => setProvince(e.target.value)} aria-label="Filter by province" className="rounded-lg border bg-white p-2.5 text-sm">
+          <option value="">All provinces</option>
+          {PROVINCES.filter(Boolean).map((prov) => <option key={prov} value={prov}>{prov}</option>)}
+        </select>
+        <select value={sortBy} onChange={(e) => setSortBy(e.target.value)} aria-label="Sort opportunities" className="rounded-lg border bg-white p-2.5 text-sm">
+          <option value="deadline">Deadline soonest</option>
+          <option value="newest">Newest first</option>
+          <option value="stipend">Highest stipend</option>
+        </select>
+        <label className="flex items-center gap-2 text-sm font-semibold"><input type="checkbox" checked={freeOnly} onChange={(e) => setFreeOnly(e.target.checked)} className="h-4 w-4 accent-[#4c6b3c]" />Free only</label>
+        <label className="flex items-center gap-2 text-sm font-semibold"><input type="checkbox" checked={stipendOnly} onChange={(e) => setStipendOnly(e.target.checked)} className="h-4 w-4 accent-[#4c6b3c]" />With stipend</label>
+      </div>
+
       <section className="mt-8 space-y-4">
+        {visibleItems.length === 0 && items.length > 0 && <div className="rounded-xl bg-neutral-50 p-6 text-neutral-600"><p className="font-semibold text-neutral-800">{tracker === "saved" ? "No saved opportunities yet. Tap Save on any opportunity." : tracker === "applied" ? "You have not applied yet." : tracker === "recommended" ? "No recommendations match your preferences and skills yet. Set Preferences & alerts above." : "Nothing matches these filters."}</p></div>}
         {items.length === 0 && <div className="rounded-xl bg-neutral-50 p-6 text-neutral-600"><p className="font-semibold text-neutral-800">No live opportunities here yet.</p><p className="mt-1 text-sm">New verified scholarships, internships and jobs are added with real deadlines. Follow companies and complete your profile skills — matching opportunities will notify you.</p><div className="mt-4 flex flex-wrap gap-2"><a href="/companies" className="rounded-full bg-[#403653] px-4 py-2 text-sm font-bold text-white">Follow companies</a><a href="/profile" className="rounded-full border px-4 py-2 text-sm font-bold">Complete my profile</a></div></div>}
-        {items.map((o) => (
+        {visibleItems.map((o) => (
           <article key={o.id} className="rounded-2xl border bg-white p-5 shadow-sm">
             <div className="flex flex-wrap items-center gap-2 text-xs">
               <span className="rounded-full bg-[#efe9f5] px-3 py-1 font-semibold capitalize">{o.type}</span>
@@ -68,7 +116,7 @@ export default function OpportunitiesPage() {
               {o.verified_at && <span className="rounded-full bg-blue-100 px-3 py-1 font-semibold">Verified {new Date(o.verified_at).toLocaleDateString()}</span>}
               <span className="text-neutral-500">Deadline: {new Date(o.deadline).toLocaleDateString()}</span>
             </div>
-            <h2 className="mt-3 text-xl font-bold">{o.title}</h2>
+            <h2 className="mt-3 text-xl font-bold"><button type="button" onClick={() => setDetail(o)} className="text-left hover:underline">{o.title}</button>{o.recommended && <span className="ml-2 align-middle rounded-full bg-[#eef4e8] px-2.5 py-1 text-[11px] font-bold text-[#2f5d3a]">Recommended for you</span>}</h2>
             <p className="text-sm text-neutral-500">{o.organization || o.poster?.name} · {o.applications_count} application{o.applications_count === 1 ? "" : "s"}</p>
             <p className="mt-2 whitespace-pre-wrap text-sm">{o.description}</p>
             <div className="mt-3 rounded-lg bg-neutral-50 p-3 text-sm">
@@ -86,6 +134,9 @@ export default function OpportunitiesPage() {
             </div>
             {o.source_url && <p className="mt-2 text-sm">Source: <a className="underline" href={o.source_url} target="_blank" rel="noreferrer">{o.source_url}</a></p>}
             <div className="mt-4 flex flex-wrap gap-2">
+              <button onClick={() => act({ action: "save", opportunity_id: o.id }, o.saved ? "Removed from saved." : "Saved to your tracker.")} className={`inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-sm font-semibold ${o.saved ? "bg-[#eef4e8] text-[#2f5d3a]" : "bg-neutral-100 text-neutral-700"}`}><Bookmark className={`h-4 w-4 ${o.saved ? "fill-current" : ""}`} />{o.saved ? "Saved" : "Save"}</button>
+              <button onClick={() => act({ action: "dismiss", opportunity_id: o.id }, o.dismissed ? "Restored." : "Dismissed. You will not see it in Recommended.")} className="inline-flex items-center gap-1 rounded-full bg-neutral-50 px-4 py-2 text-sm font-semibold text-neutral-500"><X className="h-4 w-4" />{o.dismissed ? "Undo dismiss" : "Dismiss"}</button>
+              <button onClick={() => setDetail(o)} className="rounded-full bg-[#efe9f5] px-4 py-2 text-sm font-semibold text-[#403653]">View details</button>
               {!o.expired && o.status === "approved" && !o.mine && (
                 <button disabled={o.applied || Boolean(busy)} onClick={() => act({ action: "apply", opportunity_id: o.id })}
                   className="rounded-full bg-[#403653] px-5 py-2 text-sm font-semibold text-white disabled:opacity-50">
@@ -126,7 +177,7 @@ export default function OpportunitiesPage() {
         </section>
       )}
       {myApps.length > 0 && (
-        <section className="mt-10"><h2 className="text-xl font-bold">My applications</h2>
+        <section className="mt-10"><h2 className="text-xl font-bold">My tracker — applications</h2>
           {myApps.map((a) => <p key={a.id} className="mt-2 rounded-lg bg-neutral-50 p-3 text-sm">{a.opportunity?.title} — <span className="capitalize font-semibold">{a.status}</span></p>)}
         </section>
       )}
@@ -163,6 +214,56 @@ export default function OpportunitiesPage() {
         <button disabled={Boolean(busy)} onClick={() => act({ action: "create", ...form })}
           className="mt-4 rounded-full bg-[#403653] px-6 py-3 font-semibold text-white disabled:opacity-50">Submit opportunity</button>
       </section>
+      {detail && (
+        <Sheet title={detail.title} onClose={() => setDetail(null)} wide>
+          <div className="flex flex-wrap gap-2 text-xs">
+            <span className="rounded-full bg-[#efe9f5] px-3 py-1 font-semibold capitalize">{detail.type}</span>
+            <span className={`rounded-full px-3 py-1 font-semibold ${detail.expired ? "bg-red-100 text-red-700" : "bg-green-100 text-green-800"}`}>{detail.expired ? "Expired" : detail.deadline_label}</span>
+            <span className="px-1 py-1 text-neutral-500">Deadline: {new Date(detail.deadline).toLocaleDateString()}</span>
+          </div>
+          <p className="mt-3 text-sm text-neutral-500">{detail.organization || detail.poster?.name} · {detail.applications_count} applications</p>
+          <p className="mt-3 whitespace-pre-wrap text-sm leading-7">{detail.description}</p>
+          <div className="mt-4 rounded-lg bg-neutral-50 p-3 text-sm">
+            <strong>Eligibility</strong>
+            <ul className="mt-1 list-disc pl-5">
+              <li>Gender: {detail.eligibility?.gender === "all" ? "Everyone" : detail.eligibility?.gender}</li>
+              {detail.eligibility?.province && <li>Province: {detail.eligibility.province}</li>}
+              {detail.eligibility?.city && <li>City: {detail.eligibility.city}</li>}
+              {detail.eligibility?.minCgpa != null && <li>Minimum CGPA: {detail.eligibility.minCgpa}</li>}
+              {detail.eligibility?.degree && <li>Degree: {detail.eligibility.degree}</li>}
+              <li>Fee: {detail.fee_pkr ? `PKR ${detail.fee_pkr}` : "Free"}{detail.stipend_pkr ? ` · Stipend PKR ${detail.stipend_pkr}` : ""}</li>
+            </ul>
+            {detail.eligibility_reasons?.length > 0 && <p className="mt-2 font-medium text-red-700">{detail.eligibility_reasons.join(" ")}</p>}
+          </div>
+          {detail.source_url && <p className="mt-3 text-sm">Source: <a className="underline" href={detail.source_url} target="_blank" rel="noreferrer">{detail.source_url}</a></p>}
+          <div className="sticky bottom-0 -mx-5 mt-5 flex gap-2 border-t border-[#e3ddd0] bg-white px-5 py-3">
+            <button onClick={() => act({ action: "save", opportunity_id: detail.id }, detail.saved ? "Removed from saved." : "Saved.")} className={`flex items-center gap-1.5 rounded-full px-5 py-2.5 text-sm font-bold ${detail.saved ? "bg-[#eef4e8] text-[#2f5d3a]" : "border border-[#c9c4b8] text-[#55525b]"}`}><Bookmark className={`h-4 w-4 ${detail.saved ? "fill-current" : ""}`} />{detail.saved ? "Saved" : "Save"}</button>
+            {!detail.expired && detail.status === "approved" && !detail.mine && (
+              <button disabled={detail.applied || Boolean(busy)} onClick={() => act({ action: "apply", opportunity_id: detail.id })} className="flex-1 rounded-full bg-[#403653] px-5 py-2.5 text-sm font-bold text-white disabled:opacity-50">{detail.applied ? "Applied ✓" : "Apply with my Talaash profile"}</button>
+            )}
+            {detail.external_url && <a href={detail.external_url} target="_blank" rel="noreferrer" className="rounded-full bg-neutral-100 px-5 py-2.5 text-sm font-bold">Official link</a>}
+          </div>
+        </Sheet>
+      )}
+      {prefsOpen && (
+        <Sheet title="Opportunity preferences" onClose={() => setPrefsOpen(false)}>
+          <p className="text-sm leading-6 text-neutral-600">Recommended opportunities and alerts use these preferences plus your profile skills.</p>
+          <p className="mt-4 text-sm font-bold">Types I want</p>
+          <div className="mt-2 flex flex-wrap gap-2">
+            {["scholarship", "internship", "job", "gig"].map((t) => (
+              <button key={t} type="button" onClick={() => setPrefs((cur: any) => ({ ...cur, types: cur.types.includes(t) ? cur.types.filter((x: string) => x !== t) : [...cur.types, t] }))}
+                className={`rounded-full px-4 py-2 text-sm font-bold capitalize ${prefs.types.includes(t) ? "bg-[#403653] text-white" : "bg-neutral-100 text-neutral-600"}`}>{t}</button>
+            ))}
+          </div>
+          <label className="mt-4 block text-sm font-bold">Keywords<input value={prefs.keywords} onChange={(e) => setPrefs({ ...prefs, keywords: e.target.value })} maxLength={200} placeholder="e.g. react, design, lahore" className="mt-1 w-full rounded-lg border p-3 text-sm font-normal" /></label>
+          <label className="mt-4 flex cursor-pointer items-center justify-between rounded-xl bg-[#fbf9f4] p-3 text-sm font-bold">
+            Alert me about matching opportunities
+            <input type="checkbox" checked={Boolean(prefs.alerts)} onChange={(e) => setPrefs({ ...prefs, alerts: e.target.checked })} className="h-4 w-4 accent-[#4c6b3c]" />
+          </label>
+          <button onClick={async () => { await act({ action: "prefs", ...prefs }, "Preferences saved."); setPrefsOpen(false); }} className="mt-5 w-full rounded-full bg-[#403653] py-3 text-sm font-bold text-white">Save preferences</button>
+        </Sheet>
+      )}
     </main>
+    </AppShell>
   );
 }

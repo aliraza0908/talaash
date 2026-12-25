@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { sizedImage } from "@/lib/client";
 import Link from "next/link";
-import { Check, LoaderCircle, MessageCircle, UserPlus, X } from "lucide-react";
+import { Cake, BriefcaseBusiness, Check, LoaderCircle, MessageCircle, PartyPopper, Search, UserPlus, X } from "lucide-react";
 import { ApiError, apiFetch, normalizePerson, type Person } from "@/lib/gigs";
 import { fetchOwnProfile } from "@/lib/profile";
 import AppShell from "@/components/AppShell";
@@ -15,6 +15,8 @@ type Connection = {
   person: Person;
 };
 type Tab = "connections" | "received" | "sent" | "discover";
+type MainTab = "grow" | "catchup";
+type CatchFilter = "all" | "job" | "birthday" | "anniversary";
 
 function normalizeConnection(raw: unknown, myId: string): Connection | null {
   const r = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
@@ -72,6 +74,11 @@ export default function NetworkPage() {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [roleFilter, setRoleFilter] = useState("All");
+  const [mainTab, setMainTab] = useState<MainTab>("grow");
+  const [catchFilter, setCatchFilter] = useState<CatchFilter>("all");
+  const [dismissed, setDismissed] = useState<string[]>(() => { try { return JSON.parse(localStorage.getItem("talaash-pymk-dismissed") || "[]"); } catch { return []; } });
+  const [connSearch, setConnSearch] = useState("");
+  const [connSort, setConnSort] = useState<"recent" | "name">("recent");
 
   const load = useCallback(async (myId: string) => {
     const [connectionsResult, discoverResult] = await Promise.allSettled([
@@ -197,6 +204,25 @@ export default function NetworkPage() {
     }
   }
 
+  async function removeConnection(id: string, label: string) {
+    if (busyId) return;
+    setBusyId(id);
+    try {
+      await apiFetch(`/api/connections?id=${encodeURIComponent(id)}`, { method: "DELETE" });
+      setConnections((current) => current.filter((c) => c.id !== id));
+      setNotice(label);
+      setError("");
+      await refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "That could not be updated.");
+    } finally { setBusyId(null); }
+  }
+  function dismissPerson(id: string) {
+    const next = [...dismissed, id];
+    setDismissed(next);
+    try { localStorage.setItem("talaash-pymk-dismissed", JSON.stringify(next.slice(-100))); } catch { /* ignore */ }
+  }
+
   const sent = connections.filter((item) => item.direction === "sent" && item.status === "pending");
   const received = connections.filter(
     (item) => item.direction === "received" && item.status === "pending"
@@ -208,6 +234,7 @@ export default function NetworkPage() {
   const term = query.trim().toLowerCase();
   const discoverPeople = people.filter(
     (person) =>
+      !dismissed.includes(person.id) &&
       (roleFilter === "All" || person.role === roleFilter) &&
       (!term ||
       `${person.name} ${person.role} ${person.company_name || ""} ${person.industry || ""} ${person.institute || ""} ${person.city || ""} ${(person.skills || []).join(" ")}`
@@ -229,21 +256,47 @@ export default function NetworkPage() {
   }
 
   const listForTab = tab === "connections" ? accepted : tab === "received" ? received : sent;
+  // Catch up: real signals from accepted connections only — role edits,
+  // shared birthdays (next 30 days), Talaash join anniversaries.
+  const now = new Date();
+  type CatchItem = { key: string; kind: Exclude<CatchFilter, "all">; person: Person; text: string; draft: string; when: number };
+  const catchItems: CatchItem[] = [];
+  for (const conn of accepted) {
+    const person = conn.person;
+    if (person.role_change_at && Date.now() - new Date(person.role_change_at).getTime() < 60 * 24 * 3600 * 1000) {
+      catchItems.push({ key: `job-${person.id}`, kind: "job", person, text: `Started something new: ${person.role_change_label || "updated their role"}`, draft: `Congratulations on the new role, ${person.name.split(" ")[0]}! Wishing you the best.`, when: new Date(person.role_change_at).getTime() });
+    }
+    if (person.birthday_month && person.birthday_day) {
+      const thisYear = new Date(now.getFullYear(), person.birthday_month - 1, person.birthday_day);
+      const next = thisYear.getTime() < now.getTime() - 24 * 3600 * 1000 ? new Date(now.getFullYear() + 1, person.birthday_month - 1, person.birthday_day) : thisYear;
+      const days = Math.ceil((next.getTime() - now.getTime()) / (24 * 3600 * 1000));
+      if (days >= 0 && days <= 30) catchItems.push({ key: `bday-${person.id}`, kind: "birthday", person, text: days === 0 ? "Birthday today" : `Birthday in ${days} day${days === 1 ? "" : "s"} (${next.toLocaleDateString(undefined, { month: "long", day: "numeric" })})`, draft: `Happy birthday, ${person.name.split(" ")[0]}! Have a great year ahead.`, when: -days });
+    }
+    if (person.joined_at) {
+      const joined = new Date(person.joined_at);
+      const years = now.getFullYear() - joined.getFullYear();
+      const anniv = new Date(now.getFullYear(), joined.getMonth(), joined.getDate());
+      const days = Math.ceil((anniv.getTime() - now.getTime()) / (24 * 3600 * 1000));
+      if (years >= 1 && days >= -7 && days <= 30) catchItems.push({ key: `anniv-${person.id}`, kind: "anniversary", person, text: `${years} year${years === 1 ? "" : "s"} on Talaash`, draft: `Congratulations on ${years} year${years === 1 ? "" : "s"} on Talaash, ${person.name.split(" ")[0]}!`, when: -Math.abs(days) });
+    }
+  }
+  catchItems.sort((a, b) => b.when - a.when);
+  const visibleCatch = catchFilter === "all" ? catchItems : catchItems.filter((item) => item.kind === catchFilter);
 
   return (
     <AppShell active="My network">
-      <main className="mx-auto max-w-5xl px-5 py-12 pb-28 sm:px-8">
-        <div className="mb-10">
+      <main className="mx-auto max-w-5xl px-4 py-5 pb-28 sm:px-8 sm:py-12">
+        <div className="mb-6 sm:mb-10">
           <p className="text-xs font-medium uppercase tracking-[.22em] text-[#756548]">
             Your network opens doors
           </p>
-          <h1 className="mt-6 max-w-2xl text-4xl font-normal leading-tight tracking-[-.04em] sm:text-5xl">
+          <h1 className="mt-3 max-w-2xl text-3xl font-normal leading-tight tracking-[-.04em] sm:mt-6 sm:text-5xl">
             The right people. New possibilities.
           </h1>
-          <p className="mt-5 max-w-2xl text-lg leading-8 text-[#77747b]">
+          <p className="mt-3 max-w-2xl text-base leading-7 text-[#77747b] sm:mt-5 sm:text-lg sm:leading-8">
             Connect with students and companies, one conversation at a time. Follow a company to hear about its new gigs and projects first.
           </p>
-          <div className="mt-8 inline-flex items-center gap-4 rounded-xl border border-[#deddd8] bg-white px-5 py-4">
+          <div className="mt-5 inline-flex sm:mt-8 items-center gap-4 rounded-xl border border-[#deddd8] bg-white px-5 py-4">
             <UserPlus className="h-7 w-7 text-[#756548]" />
             <strong className="text-3xl font-normal">{accepted.length}</strong>
             <span className="text-sm text-[#8e8b91]">connections</span>
@@ -254,7 +307,43 @@ export default function NetworkPage() {
             )}
           </div>
         </div>
-        <div className="mb-6 flex gap-7 border-b border-[#e2e1db] text-sm text-[#77747b]">
+        <div className="mb-6 flex gap-2" role="tablist" aria-label="Network">
+          {([["grow", "Grow"], ["catchup", `Catch up${catchItems.length ? ` (${catchItems.length})` : ""}`]] as [MainTab, string][]).map(([value, label]) => (
+            <button key={value} role="tab" aria-selected={mainTab === value} onClick={() => setMainTab(value)} className={`rounded-full px-5 py-2 text-sm font-bold ${mainTab === value ? "bg-[#3d2f45] text-white" : "bg-white text-[#55525b] ring-1 ring-[#deddd8]"}`}>{label}</button>
+          ))}
+        </div>
+        {error && mainTab === "catchup" && <p className="mb-4 rounded-lg bg-red-50 p-3 text-sm font-semibold text-red-700">{error}</p>}
+        {mainTab === "catchup" ? (
+          <section>
+            <div className="mb-5 flex flex-wrap gap-2" role="group" aria-label="Catch up filters">
+              {([["all", "All"], ["job", "Job changes"], ["birthday", "Birthdays"], ["anniversary", "Anniversaries"]] as [CatchFilter, string][]).map(([value, label]) => (
+                <button key={value} onClick={() => setCatchFilter(value)} className={`rounded-full px-4 py-2 text-sm font-bold ${catchFilter === value ? "bg-[#756548] text-white" : "bg-white text-[#625f69] ring-1 ring-[#deddd8]"}`}>{label}</button>
+              ))}
+            </div>
+            {loading ? <LoaderCircle className="h-6 w-6 animate-spin text-[#756548]" />
+            : visibleCatch.length === 0 ? (
+              <p className="rounded-2xl border border-dashed border-[#deddd8] bg-white p-10 text-center text-sm leading-6 text-[#77747b]">
+                Nothing to catch up on{catchFilter !== "all" ? " in this filter" : ""} yet. Job changes, shared birthdays and Talaash anniversaries from your connections will appear here.
+              </p>
+            ) : (
+              <div className="grid gap-4 sm:grid-cols-2">
+                {visibleCatch.map((item) => (
+                  <article key={item.key} className="flex items-center gap-3 rounded-2xl border border-[#deddd8] bg-white p-4 shadow-sm">
+                    <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#eef4e8] text-[#4c6b3c]">
+                      {item.kind === "birthday" ? <Cake className="h-5 w-5" /> : item.kind === "job" ? <BriefcaseBusiness className="h-5 w-5" /> : <PartyPopper className="h-5 w-5" />}
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <Link href={`/u/${item.person.id}`} className="block truncate font-bold hover:underline">{item.person.company_name || item.person.name}</Link>
+                      <p className="text-sm text-[#625f69]">{item.text}</p>
+                    </div>
+                    <Link href={`/messages?to=${item.person.id}&draft=${encodeURIComponent(item.draft)}`} className="shrink-0 rounded-full bg-[#3d2f45] px-3.5 py-2 text-xs font-bold text-white">Say congrats</Link>
+                  </article>
+                ))}
+              </div>
+            )}
+          </section>
+        ) : (<>
+        <div className="mb-6 flex gap-7 overflow-x-auto border-b border-[#e2e1db] text-sm text-[#77747b]">
           {(
             [
               ["discover", "Discover"],
@@ -312,6 +401,23 @@ export default function NetworkPage() {
             {notice}
           </p>
         )}
+        {tab !== "discover" && (
+          <div className="mb-5">
+            <h2 className="font-display text-lg font-bold text-[#3d2f45]">{tab === "connections" ? `Manage connections (${accepted.length})` : tab === "received" ? `Invitations received (${received.length})` : `Invitations sent (${sent.length})`}</h2>
+            {tab === "connections" && (
+              <div className="mt-3 flex flex-wrap gap-2">
+                <div className="relative min-w-52 flex-1">
+                  <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#8d8a91]" />
+                  <input value={connSearch} onChange={(e) => setConnSearch(e.target.value)} placeholder="Search connections…" aria-label="Search connections" className="h-10 w-full rounded-lg border border-[#deddd8] bg-white pl-9 pr-3 text-sm outline-none focus:border-[#756548]" />
+                </div>
+                <select value={connSort} onChange={(e) => setConnSort(e.target.value as "recent" | "name")} aria-label="Sort connections" className="h-10 rounded-lg border border-[#deddd8] bg-white px-2 text-sm font-bold text-[#3d2f45] outline-none">
+                  <option value="recent">Recently added</option>
+                  <option value="name">Name A–Z</option>
+                </select>
+              </div>
+            )}
+          </div>
+        )}
         {loading ? (
           <LoaderCircle className="h-6 w-6 animate-spin text-[#756548]" />
         ) : tab === "discover" ? (
@@ -322,6 +428,8 @@ export default function NetworkPage() {
                 : "No new people to discover yet. Invite your classmates to join Talaash."}
             </p>
           ) : (
+            <div>
+            <h2 className="mb-3 font-display text-lg font-bold text-[#3d2f45]">People you may know</h2>
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
               {discoverPeople.map((person) => {
                 const status = (person.connection_status || "").toLowerCase();
@@ -340,6 +448,7 @@ export default function NetworkPage() {
                 return (
                   <PersonCard key={person.id} person={person}>
                     <div className="flex shrink-0 flex-col items-end gap-2">
+                    <button type="button" aria-label={`Dismiss ${person.name}`} title="Dismiss" onClick={() => dismissPerson(person.id)} className="rounded-full p-1 text-[#9b989e] hover:bg-[#fbf9f4] hover:text-[#55525b]"><X className="h-4 w-4" /></button>
                     {person.role === "Client" && (
                       <button
                         disabled={busyId === `follow-${person.id}`}
@@ -398,6 +507,7 @@ export default function NetworkPage() {
                 );
               })}
             </div>
+            </div>
           )
         ) : listForTab.length === 0 ? (
           <p className="rounded-2xl border border-dashed border-[#deddd8] bg-white p-10 text-center text-sm text-[#77747b]">
@@ -409,7 +519,10 @@ export default function NetworkPage() {
           </p>
         ) : (
           <div className="grid gap-4 sm:grid-cols-2">
-            {listForTab.map((connection) => (
+            {listForTab
+              .filter((c) => tab !== "connections" || !connSearch.trim() || `${c.person.name} ${c.person.headline || ""} ${c.person.institute || ""}`.toLowerCase().includes(connSearch.trim().toLowerCase()))
+              .sort((a, b) => tab === "connections" && connSort === "name" ? a.person.name.localeCompare(b.person.name) : 0)
+              .map((connection) => (
               <PersonCard key={connection.id} person={connection.person}>
                 {tab === "received" ? (
                   <div className="flex shrink-0 gap-2">
@@ -431,21 +544,23 @@ export default function NetworkPage() {
                     </button>
                   </div>
                 ) : tab === "connections" ? (
-                  <Link
-                    href={`/messages?to=${connection.person.id}`}
-                    className="flex shrink-0 items-center gap-1 rounded-lg bg-[#756548] px-3 py-2 text-xs font-bold text-white"
-                  >
-                    <MessageCircle className="h-3 w-3" /> Message
-                  </Link>
+                  <div className="flex shrink-0 flex-col items-end gap-2">
+                    <Link href={`/messages?to=${connection.person.id}`} className="flex items-center gap-1 rounded-lg bg-[#756548] px-3 py-2 text-xs font-bold text-white">
+                      <MessageCircle className="h-3 w-3" /> Message
+                    </Link>
+                    <button disabled={busyId === connection.id} onClick={() => { if (window.confirm(`Remove ${connection.person.name} from your connections?`)) void removeConnection(connection.id, `${connection.person.name} removed.`); }} className="rounded-lg px-3 py-1.5 text-xs font-bold text-red-700 hover:bg-red-50 disabled:opacity-60">Remove</button>
+                  </div>
                 ) : (
-                  <span className="shrink-0 rounded-lg bg-[#efeee9] px-3 py-2 text-xs font-bold text-[#625f69]">
-                    Pending
-                  </span>
+                  <div className="flex shrink-0 flex-col items-end gap-2">
+                    <span className="rounded-lg bg-[#efeee9] px-3 py-2 text-xs font-bold text-[#625f69]">Pending</span>
+                    <button disabled={busyId === connection.id} onClick={() => void removeConnection(connection.id, "Invitation withdrawn.")} className="rounded-lg px-3 py-1.5 text-xs font-bold text-[#625f69] ring-1 ring-[#deddd8] hover:bg-[#fbf9f4] disabled:opacity-60">Withdraw</button>
+                  </div>
                 )}
               </PersonCard>
             ))}
           </div>
         )}
+        </>)}
       </main>
     </AppShell>
   );

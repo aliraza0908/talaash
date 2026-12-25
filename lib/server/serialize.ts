@@ -93,6 +93,19 @@ export function serializePost(post: AnyDoc, saved = false, extra: SerializePostE
     application_count: typeof extra.application_count === "number" ? extra.application_count : 0,
     created_at: iso(post.createdAt),
     saved: Boolean(saved),
+    kind: post.kind || "post",
+    audience: post.audience || "anyone",
+    scheduled_at: iso(post.scheduledAt),
+    link_url: post.linkUrl || null,
+    event_at: iso(post.eventAt),
+    event_location: post.eventLocation || null,
+    reactions: Array.isArray(post.reactions) ? post.reactions.map((r: AnyDoc) => ({ user_id: String(r?.userId?._id || r?.userId || ""), type: r?.type || "like" })).filter((r: { user_id: string }) => r.user_id) : [],
+    poll_options: Array.isArray(post.pollOptions) ? post.pollOptions.map((o: AnyDoc, i: number) => ({ index: i, text: o?.text || "", votes: Array.isArray(o?.votes) ? o.votes.map((v: AnyDoc) => String(v?._id || v)) : [] })) : [],
+    repost_of: post.repostOf && typeof post.repostOf === "object" && post.repostOf._id ? {
+      id: String(post.repostOf._id), title: post.repostOf.title || null, body: post.repostOf.body || "",
+      created_at: iso(post.repostOf.createdAt), author: serializeAuthor(post.repostOf.authorId),
+      media: Array.isArray(post.repostOf.media) ? post.repostOf.media.map((m: AnyDoc) => ({ url: m?.url || "", type: m?.type || "image", name: m?.name || null })) : [],
+    } : post.repostOf ? { id: String(post.repostOf) } : null,
   };
 }
 

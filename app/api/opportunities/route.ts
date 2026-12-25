@@ -73,6 +73,14 @@ export async function GET(request: Request) {
     }
     const type = url.searchParams.get("type");
     if (type && ["scholarship", "internship", "job", "gig"].includes(type)) filter.type = type;
+    const q = (url.searchParams.get("q") || "").trim().slice(0, 100);
+    if (q) { const rx = new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i"); filter.$or = [{ title: rx }, { description: rx }, { organization: rx }]; }
+    const cityF = (url.searchParams.get("city") || "").trim().slice(0, 80);
+    if (cityF) filter["eligibility.city"] = new RegExp(cityF.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
+    const provF = (url.searchParams.get("province") || "").trim().slice(0, 60);
+    if (provF) filter["eligibility.province"] = provF;
+    if (url.searchParams.get("free") === "1") filter.feePkr = { $in: [0, null] };
+    if (url.searchParams.get("stipend") === "1") filter.stipendPkr = { $gt: 0 };
     const rows = await Opportunity.find(filter).sort({ deadline: 1 }).limit(100)
       .populate("posterId", "name role avatarUrl verified companyName studentVerificationMethod studentVerificationStatus").lean();
     const ids = rows.map((r: any) => r._id);
@@ -96,6 +104,9 @@ export async function GET(request: Request) {
         applied: applied.has(String(row._id)),
         eligibility_reasons: user ? eligibilityReasons(row.eligibility || {}, user) : [],
         mine: me ? String(row.posterId?._id || row.posterId) === me.id : false,
+        saved: Boolean(user && (user.savedOppIds || []).map(String).includes(String(row._id))),
+        dismissed: Boolean(user && (user.dismissedOppIds || []).map(String).includes(String(row._id))),
+        recommended: Boolean(user && ((user.oppPrefs?.types || []).includes(row.type) || (user.oppPrefs?.keywords || "").toLowerCase().split(/[, ]+/).filter(Boolean).some((k: string) => `${row.title} ${row.description}`.toLowerCase().includes(k)) || (user.skills || []).some((sk: string) => `${row.title} ${row.description}`.toLowerCase().includes(String(sk).toLowerCase())))),
       })),
       reports: reports.map((r: any) => ({
         id: String(r._id), reason: r.reason, created_at: toIso(r.createdAt),
@@ -103,6 +114,7 @@ export async function GET(request: Request) {
         reporter: r.reporterId ? { name: r.reporterId.name, email: r.reporterId.email } : null,
       })),
       is_admin: admin,
+      prefs: user ? { types: user.oppPrefs?.types || [], keywords: user.oppPrefs?.keywords || "", alerts: Boolean(user.oppPrefs?.alerts) } : null,
     });
   } catch (error) { return serverError(error, "GET /api/opportunities"); }
 }
@@ -122,6 +134,18 @@ export async function POST(request: Request) {
     const body = await readJson(request);
     const action = String(body.action || "create");
 
+    if (action === "save" || action === "dismiss" || action === "prefs") {
+      if (action === "prefs") {
+        const types = Array.isArray(body.types) ? [...new Set(body.types.filter((t: unknown) => ["scholarship","internship","job","gig"].includes(String(t))))] : [];
+        await User.updateOne({ _id: me.id }, { oppPrefs: { types, keywords: String(body.keywords || "").trim().slice(0, 200), alerts: body.alerts === true } });
+        return NextResponse.json({ ok: true, message: "Preferences saved. Alerts use these types and keywords." });
+      }
+      if (!isValidId(body.opportunity_id)) return NextResponse.json({ error: "Invalid opportunity." }, { status: 400 });
+      const field = action === "save" ? "savedOppIds" : "dismissedOppIds";
+      const already = ((user as any)[field] || []).map(String).includes(String(body.opportunity_id));
+      await User.updateOne({ _id: me.id }, already ? { $pull: { [field]: body.opportunity_id } } : { $addToSet: { [field]: body.opportunity_id } });
+      return NextResponse.json({ ok: true, [action === "save" ? "saved" : "dismissed"]: !already });
+    }
     if (action === "apply" || action === "report") {
       if (!isValidId(body.opportunity_id)) return NextResponse.json({ error: "Invalid opportunity." }, { status: 400 });
       const opp = await Opportunity.findById(body.opportunity_id);
