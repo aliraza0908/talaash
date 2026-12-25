@@ -69,6 +69,15 @@ export default function AuthPage() {
     } catch { /* storage unavailable */ }
   }, [form, skills, role, step]);
 
+  // Referral invite (?ref=CODE from /r/CODE): remember it so signup is
+  // attributed even if the visitor browses first and registers later.
+  useEffect(() => {
+    try {
+      const ref = new URLSearchParams(window.location.search).get("ref");
+      if (ref) localStorage.setItem("talaash-referral-code", ref.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 16));
+    } catch { /* storage unavailable */ }
+  }, []);
+
   // The /auth/callback route sends users back here with ?error= when an email
   // confirmation (or password reset) link is invalid or has expired.
   useEffect(() => {
@@ -123,7 +132,7 @@ export default function AuthPage() {
         try { avatarUrl = await uploadToCloudinary(form.photo); }
         catch (uploadError) { setError(uploadError instanceof Error ? uploadError.message : "Profile photo could not be uploaded."); return; }
       }
-      const response = await fetchWithTimeout("/api/auth/register", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: form.name, email: form.email, password: form.password, role, institute: role === "Client" ? undefined : form.institute, degree: role === "Client" ? undefined : form.degree, semester: role === "Client" ? undefined : form.semester, city: form.city, skills, bio: form.intro, work_wanted: form.work, company_name: role === "Client" ? form.company : undefined, company_type: role === "Client" ? form.companyType : undefined, industry: role === "Client" ? form.industry : undefined, description: form.description, avatar_url: avatarUrl, cgpa: role === "Student" && form.cgpa.trim() ? Number(form.cgpa) : undefined, projects: role === "Student" && form.projectTitle.trim() ? [{ title: form.projectTitle, description: form.projectDescription, link: form.projectLink || null }] : undefined, internships: role === "Student" && form.internshipOrganization.trim() ? [{ organization: form.internshipOrganization, role: form.internshipRole, duration: form.internshipDuration }] : undefined, verification_method: role === "Student" ? form.verificationMethod : undefined, roll_number: role === "Student" && form.verificationMethod === "card" ? form.rollNumber : undefined, student_card_upload_id: studentCardRef?.upload_id, student_card_token: studentCardRef?.token }) });
+      const response = await fetchWithTimeout("/api/auth/register", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: form.name, email: form.email, password: form.password, role, institute: role === "Client" ? undefined : form.institute, degree: role === "Client" ? undefined : form.degree, semester: role === "Client" ? undefined : form.semester, city: form.city, skills, bio: form.intro, work_wanted: form.work, company_name: role === "Client" ? form.company : undefined, company_type: role === "Client" ? form.companyType : undefined, industry: role === "Client" ? form.industry : undefined, description: form.description, avatar_url: avatarUrl, cgpa: role === "Student" && form.cgpa.trim() ? Number(form.cgpa) : undefined, projects: role === "Student" && form.projectTitle.trim() ? [{ title: form.projectTitle, description: form.projectDescription, link: form.projectLink || null }] : undefined, internships: role === "Student" && form.internshipOrganization.trim() ? [{ organization: form.internshipOrganization, role: form.internshipRole, duration: form.internshipDuration }] : undefined, verification_method: role === "Student" ? form.verificationMethod : undefined, roll_number: role === "Student" && form.verificationMethod === "card" ? form.rollNumber : undefined, student_card_upload_id: studentCardRef?.upload_id, student_card_token: studentCardRef?.token, referral_code: (() => { try { return localStorage.getItem("talaash-referral-code") || undefined; } catch { return undefined; } })(), device_id: (() => { try { let id = localStorage.getItem("talaash-device-id"); if (!id) { id = Math.random().toString(36).slice(2) + Date.now().toString(36); localStorage.setItem("talaash-device-id", id); } return id; } catch { return undefined; } })() }) });
       const payload = await response.json().catch(() => ({}));
       if (!response.ok) { setError(payload.error || "Account could not be created."); return; }
       setMessage(`We sent a 6-digit verification code to ${form.email}. Enter it below to activate your account.`);

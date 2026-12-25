@@ -9,6 +9,7 @@ import { claimCard, findClaimableCard } from "@/lib/server/private-card";
 import { DUPLICATE_ROLL_ERROR, duplicateRollFlag } from "@/lib/server/student-verification";
 import { clientIp, rateLimit } from "@/lib/server/rate-limit";
 import { businessTypeError, degreeError, industryError, instituteError, instituteMismatchError, semesterError } from "@/lib/profile-options";
+import { attributeReferral, rememberSignupSignals } from "@/lib/server/referral-models";
 
 export async function POST(request: Request) {
   try {
@@ -147,6 +148,18 @@ export async function POST(request: Request) {
       await existing.save();
     }
     if (cardRow && savedUser) { await claimCard(cardRow, savedUser._id); savedUser.studentCardUploadId = cardRow._id; await savedUser.save(); }
+    // Referral attribution (invite link ?ref=CODE). Never blocks signup.
+    if (savedUser && !existing) {
+      await rememberSignupSignals(String(savedUser._id), name, clientIp(request), body.device_id);
+      await attributeReferral({
+        code: body.referral_code,
+        referredUserId: String(savedUser._id),
+        referredEmail: email,
+        referredRollNumber: verificationMethod === "card" ? normalizeRollNumber(body.roll_number) : null,
+        ip: clientIp(request),
+        deviceId: body.device_id,
+      });
+    }
     const sent = await issueOtp(email, "signup");
     if (!sent.sent) return NextResponse.json({ error: sent.error || "Verification email could not be sent." }, { status: 502 });
     return NextResponse.json({

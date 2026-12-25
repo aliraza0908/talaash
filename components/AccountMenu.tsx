@@ -165,6 +165,13 @@ export default function AccountMenu({
             <Bookmark className="h-4 w-4" /> Saved
           </Link>
           <Link
+            href="/referral"
+            onClick={() => setOpen(false)}
+            className="block rounded-lg px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+          >
+            Invite friends
+          </Link>
+          <Link
             href="/messages"
             onClick={() => setOpen(false)}
             className="flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50"
