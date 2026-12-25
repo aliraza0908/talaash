@@ -112,18 +112,19 @@ function greeting(name?: string | null) {
 export function otpEmail(code: string, purpose: "signup" | "login" | "reset" | "delete"): EmailContent {
   const reset = purpose === "reset";
   const deletion = purpose === "delete";
-  const subject = deletion ? "Your Talaash account deletion code" : reset ? "Your Talaash password reset code" : "Your Talaash verification code";
+  const subject = `${code} is your Talaash ${deletion ? "account deletion" : reset ? "password reset" : "verification"} code`;
   const heading = deletion ? "Confirm permanent account deletion" : reset ? "Reset your Talaash password" : "Verify your Talaash account";
-  const digits = code.split("").map((d) =>
-    `<td style="width:46px;height:56px;border:2px solid ${BORDER};border-radius:12px;background:#fbf9f4;text-align:center;font-size:28px;font-weight:800;color:${PLUM}">${escapeHtml(d)}</td>`,
-  ).join('<td style="width:8px"></td>');
+  // One selectable text block (not separate digit boxes) so the user can
+  // long-press / double-click and copy the whole code in one go.
+  const codeBlock = `<div style="margin:6px 0 8px;padding:18px 12px;border:2px solid ${BORDER};border-radius:12px;background:#fbf9f4;text-align:center;font-size:36px;font-weight:800;letter-spacing:8px;color:${PLUM};-webkit-user-select:all;user-select:all">${escapeHtml(code)}</div>` +
+    p("Long-press (or double-click) the code to copy it, then paste it in Talaash.");
   const bodyHtml =
     p(deletion
       ? "Use this code to permanently delete your Talaash account and all of your data. This cannot be undone:"
       : reset
         ? "Use this code to set a new password for your Talaash account:"
         : "Welcome to Talaash. Use this code to verify your email and activate your account:") +
-    `<table role="presentation" cellpadding="0" cellspacing="0" style="margin:6px 0 18px"><tr>${digits}</tr></table>` +
+    codeBlock +
     p(`This code expires in <strong>10 minutes</strong>. ${deletion
       ? "If you did not request account deletion, ignore this email and change your password — your account will not be deleted."
       : reset
@@ -132,7 +133,7 @@ export function otpEmail(code: string, purpose: "signup" | "login" | "reset" | "
     p("Never share this code with anyone. Talaash will never ask for it by phone or message.");
   return {
     subject,
-    html: layout({ preheader: `Your 6-digit Talaash code expires in 10 minutes.`, heading, bodyHtml }),
+    html: layout({ preheader: `${code} — your Talaash code expires in 10 minutes.`, heading, bodyHtml }),
     text: textVersion([heading, `Your 6-digit code is: ${code}`, "It expires in 10 minutes. Never share this code with anyone."]),
   };
 }
