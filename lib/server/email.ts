@@ -6,8 +6,17 @@ import { Resend } from "resend";
 // never silently pretend an email went out.
 export async function sendEmail(to: string, subject: string, html: string) {
   const apiKey = process.env.RESEND_API_KEY;
-  const from = process.env.EMAIL_FROM;
-  if (!apiKey || !from) return { sent: false, error: "Email is not configured (RESEND_API_KEY / EMAIL_FROM missing)." };
+  // Guard: a missing EMAIL_FROM, or Resend's test sender
+  // (onboarding@resend.dev — which only delivers to the account owner),
+  // must never block OTP mail. talaash.microx.tech is Verified in Resend,
+  // so fall back to the real sender. This also covers the period where
+  // the Vercel env value cannot be edited (2FA).
+  const configured = (process.env.EMAIL_FROM || "").trim();
+  const from =
+    !configured || configured.includes("resend.dev")
+      ? "Talaash <hello@talaash.microx.tech>"
+      : configured;
+  if (!apiKey) return { sent: false, error: "Email is not configured (RESEND_API_KEY missing)." };
   const resend = new Resend(apiKey);
   const { error } = await resend.emails.send({ from, to, subject, html });
   return error ? { sent: false, error: error.message } : { sent: true };

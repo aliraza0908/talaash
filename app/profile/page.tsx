@@ -5,6 +5,7 @@ import { BriefcaseBusiness, Camera, FileText, LoaderCircle, MessageCircle, Save,
 import { uploadToCloudinary } from "@/lib/cloudinary";
 import type { ProfileRow } from "@/lib/profile";
 import AppShell from "@/components/AppShell";
+import { DEGREES, OTHER_PREFIX, SEMESTERS, UNIVERSITIES } from "@/lib/profile-options";
 
 type Item = { id: string; post_type: string; title: string | null; body: string; price: number | null; created_at: string };
 const inputClass = "w-full rounded-xl border border-[#deddd8] bg-white px-4 py-3 text-sm text-[#29282d] outline-none transition focus:border-[#756548]";
@@ -63,10 +64,12 @@ export default function ProfilePage() {
     event.preventDefault();
     if (!ownUserId || !profile) return;
     const data = new FormData(event.currentTarget);
+    const instituteChoice = String(data.get("institute") || "").trim();
+    const degreeChoice = String(data.get("degree") || "").trim();
     const patch = {
       name: String(data.get("name") || "").trim(),
-      institute: String(data.get("institute") || "").trim() || null,
-      degree: String(data.get("degree") || "").trim() || null,
+      institute: (instituteChoice === "__other" ? OTHER_PREFIX + String(data.get("institute_other") || "").trim() : instituteChoice) || null,
+      degree: (degreeChoice === "__other" ? OTHER_PREFIX + String(data.get("degree_other") || "").trim() : degreeChoice) || null,
       semester: String(data.get("semester") || "").trim() || null,
       city: String(data.get("city") || "").trim() || null,
       skills: String(data.get("skills") || "").split(",").map((skill) => skill.trim()).filter(Boolean),
@@ -116,9 +119,9 @@ export default function ProfilePage() {
       <p className="mt-1 text-sm text-[#77747b]">This is what people see when they find you on Talaash.</p>
       <div className="mt-5 grid gap-4 sm:grid-cols-2">
         <label className="block text-sm font-semibold">Full name<input name="name" required maxLength={60} defaultValue={profile.name} className={`${inputClass} mt-1`} /></label>
-        <label className="block text-sm font-semibold">Institute<input name="institute" maxLength={120} defaultValue={profile.institute || ""} placeholder="COMSATS University" className={`${inputClass} mt-1`} /></label>
-        <label className="block text-sm font-semibold">Degree / level<input name="degree" maxLength={80} defaultValue={profile.degree || ""} placeholder="BS Computer Science" className={`${inputClass} mt-1`} /></label>
-        <label className="block text-sm font-semibold">Current semester<input name="semester" maxLength={20} defaultValue={profile.semester || ""} placeholder="5th" className={`${inputClass} mt-1`} /></label>
+        <label className="block text-sm font-semibold">Institute / university<select name="institute" defaultValue={profile.institute?.startsWith(OTHER_PREFIX) ? "__other" : profile.institute || ""} className={`${inputClass} mt-1`}><option value="">Select your institute</option>{UNIVERSITIES.map((u) => <option key={u.name} value={u.name}>{u.name}</option>)}<option value="__other">Other (write its name)</option></select><input name="institute_other" maxLength={80} defaultValue={profile.institute?.startsWith(OTHER_PREFIX) ? profile.institute.slice(OTHER_PREFIX.length) : ""} placeholder="Only if you chose Other" className={`${inputClass} mt-2`} />{profile.institute_verified && <span className="mt-1 block text-xs font-semibold text-emerald-700">Institute verified by your email domain</span>}</label>
+        <label className="block text-sm font-semibold">Degree / program<select name="degree" defaultValue={profile.degree?.startsWith(OTHER_PREFIX) ? "__other" : profile.degree || ""} className={`${inputClass} mt-1`}><option value="">Select your degree</option>{DEGREES.map((d) => <option key={d} value={d}>{d}</option>)}<option value="__other">Other (write it)</option></select><input name="degree_other" maxLength={60} defaultValue={profile.degree?.startsWith(OTHER_PREFIX) ? profile.degree.slice(OTHER_PREFIX.length) : ""} placeholder="Only if you chose Other" className={`${inputClass} mt-2`} /></label>
+        <label className="block text-sm font-semibold">Current semester<select name="semester" defaultValue={profile.semester || ""} className={`${inputClass} mt-1`}><option value="">Select semester</option>{SEMESTERS.map((sem) => <option key={sem} value={sem}>{sem} semester</option>)}</select></label>
         <label className="block text-sm font-semibold">City<input name="city" maxLength={80} defaultValue={profile.city || ""} placeholder="Sahiwal" className={`${inputClass} mt-1`} /></label>
         <label className="block text-sm font-semibold">Skills (comma separated, max 15)<input name="skills" maxLength={640} defaultValue={(profile.skills || []).join(", ")} placeholder="React, Python, UI design" className={`${inputClass} mt-1`} /></label>
       </div>

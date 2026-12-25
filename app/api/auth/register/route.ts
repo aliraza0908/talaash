@@ -5,6 +5,7 @@ import { User } from "@/lib/server/models";
 import { issueOtp } from "@/lib/server/otp";
 import { readJson, serverError } from "@/lib/server/http";
 import { LIMITS, cleanSkills, emailError, nameError, optionalText, passwordError } from "@/lib/limits";
+import { degreeError, instituteError, instituteMismatchError, semesterError } from "@/lib/profile-options";
 
 export async function POST(request: Request) {
   try {
@@ -30,6 +31,14 @@ export async function POST(request: Request) {
       const { value, error } = optionalText(label, raw, max);
       if (error) return NextResponse.json({ error }, { status: 400 });
       cleaned[label] = value;
+    }
+    if (role !== "Client") {
+      const formatInvalid =
+        instituteError(cleaned["Institute"] || "") ||
+        degreeError(cleaned["Degree"] || "") ||
+        semesterError(cleaned["Semester"] || "") ||
+        (role === "Student" ? instituteMismatchError(cleaned["Institute"] || "", email) : null);
+      if (formatInvalid) return NextResponse.json({ error: formatInvalid }, { status: 400 });
     }
     const { skills, error: skillsInvalid } = cleanSkills(body.skills);
     if (skillsInvalid) return NextResponse.json({ error: skillsInvalid }, { status: 400 });

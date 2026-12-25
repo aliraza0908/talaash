@@ -4,6 +4,7 @@ import { User } from "@/lib/server/models";
 import { getAuthUser, readJson, serverError, unauthorized } from "@/lib/server/http";
 import { isValidId } from "@/lib/server/serialize";
 import { LIMITS, cleanSkills, nameError, textError } from "@/lib/limits";
+import { degreeError, instituteError, instituteMatchesEmail, instituteMismatchError, semesterError } from "@/lib/profile-options";
 
 function publicProfile(user: Record<string, unknown>, includeEmail: boolean) {
   return {
@@ -21,6 +22,8 @@ function publicProfile(user: Record<string, unknown>, includeEmail: boolean) {
     work_wanted: user.workWanted || null,
     avatar_url: user.avatarUrl || null,
     verified: Boolean(user.verified),
+    // Honest check only: the account email domain matches the institute.
+    institute_verified: instituteMatchesEmail(String(user.institute || ""), String(user.email || "")),
   };
 }
 
@@ -78,7 +81,19 @@ export async function PATCH(request: Request) {
     if (typeof patch.avatarUrl === "string" && !patch.avatarUrl.startsWith("https://")) {
       return NextResponse.json({ error: "Profile picture link must use https." }, { status: 400 });
     }
+    const formatInvalid =
+      instituteError(String(patch.institute || "")) ||
+      degreeError(String(patch.degree || "")) ||
+      semesterError(String(patch.semester || ""));
+    if (formatInvalid) return NextResponse.json({ error: formatInvalid }, { status: 400 });
     await connectDb();
+    if (typeof patch.institute === "string" && patch.institute) {
+      const meRow = await User.findById(me.id).select("email role").lean();
+      if (meRow?.role === "Student") {
+        const mismatch = instituteMismatchError(patch.institute, String(meRow.email || ""));
+        if (mismatch) return NextResponse.json({ error: mismatch }, { status: 400 });
+      }
+    }
     const user = await User.findByIdAndUpdate(me.id, patch, { new: true, runValidators: true }).lean();
     if (!user) return NextResponse.json({ error: "Profile not found." }, { status: 404 });
     return NextResponse.json({

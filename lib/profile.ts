@@ -17,6 +17,7 @@ export type ProfileRow = {
   description: string | null;
   avatar_url: string | null;
   verified?: boolean;
+  institute_verified?: boolean;
   is_admin?: boolean;
 };
 
@@ -41,6 +42,7 @@ export function normalizeProfile(raw: unknown): ProfileRow | null {
     description: str(r.description),
     avatar_url: str(r.avatar_url ?? r.avatarUrl),
     verified: Boolean(r.verified),
+    institute_verified: Boolean(r.institute_verified),
     is_admin: Boolean(r.is_admin || r.isAdmin || r.role === "Admin" || r.role === "admin"),
   };
 }
