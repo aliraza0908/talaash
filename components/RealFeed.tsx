@@ -28,6 +28,7 @@ import {
   X,
 } from "lucide-react";
 import NotificationBell from "@/components/NotificationBell";
+import RetentionPanel from "@/components/RetentionPanel";
 import ApplyButton from "@/components/ApplyButton";
 import AccountMenu from "@/components/AccountMenu";
 import { fetchOwnProfile, type ProfileRow } from "@/lib/profile";
@@ -375,6 +376,7 @@ export default function RealFeed() {
               Your skills could bring someone&apos;s next idea to life.
             </p>
           </div>
+          {profile && !mineOnly && <RetentionPanel />}
           <div className="mb-5 flex items-center justify-between gap-3">
             <div>
               <p className="text-xs font-bold uppercase tracking-[.18em] text-primary">Your community</p>

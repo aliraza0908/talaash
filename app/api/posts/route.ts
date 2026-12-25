@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { connectDb } from "@/lib/server/db";
 import { Application, Post, SavedPost, User } from "@/lib/server/models";
 import { notifyFollowersOfClientPost } from "@/lib/server/notify";
+import { notifyMatchedMembers } from "@/lib/server/retention-notify";
 import { getAuthUser, readJson, serverError, unauthorized } from "@/lib/server/http";
 import { escapeRegex, isValidId, serializePost } from "@/lib/server/serialize";
 import { LIMITS, cleanSkills, textError } from "@/lib/limits";
@@ -209,6 +210,16 @@ export async function POST(request: Request) {
         postType,
         title,
         link,
+      });
+    }
+    // Instant matched alert: students whose skills match a new
+    // gig/project/request hear about it now (preference-respecting,
+    // followers already notified above are not notified twice).
+    if (postType !== "post") {
+      await notifyMatchedMembers({
+        authorId: me.id, title, body: text, skills,
+        kindLabel: postType === "request" ? "company request" : postType,
+        link: `/explore/${String(created._id)}`,
       });
     }
     return NextResponse.json({ post: serializePost(post, false) }, { status: 201 });
