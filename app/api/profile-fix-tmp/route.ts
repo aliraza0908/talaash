@@ -17,7 +17,7 @@ export async function POST(request: Request) {
   company.skills = ["AI Product Development", "Workflow Automation", "Chatbot Deployment", "ML Solutions", "Web Platforms", "Mobile Apps"];
   company.services = ["AI Chatbot Solutions for Business", "Business Process Automation", "Custom ML and Computer Vision", "Web and Mobile Product Development", "AI Pilot Projects on Real Data"];
   company.headline = "AI-first software house in Sahiwal — chatbots, automations and ML products";
-  company.description = "Micro X is an AI-first software house in Sahiwal, Pakistan. We help businesses reply faster, automate manual work and launch AI products: WhatsApp and web chatbots, n8n workflow automation, ML models trained on real data, and complete web/mobile products like Talaash and Micro X POS. Written scope first, demo before final payment, everything on the client own accounts.";
+  company.description = "Micro X is an AI-first software house in Sahiwal. We build WhatsApp and web chatbots, n8n automations, ML models on real data, and complete products like Talaash and Micro X POS. Written scope first, demo before final payment.";
   company.bio = company.description;
   if (!company.coverUrl) company.coverUrl = ali.coverUrl;
   await company.save();
