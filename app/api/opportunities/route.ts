@@ -4,7 +4,7 @@ import { Opportunity, OpportunityApplication, OpportunityReport, User } from "@/
 import { ensureAdmin } from "@/lib/server/admin";
 import { getAuthUser, readJson, serverError, unauthorized } from "@/lib/server/http";
 import { isValidId, serializeAuthor, toIso } from "@/lib/server/serialize";
-import { notify } from "@/lib/server/notify";
+import { notify, notifyMatchingStudents } from "@/lib/server/notify";
 import { deadlineLabel, eligibilityReasons } from "@/lib/opportunities";
 import { companyGateResponse, verificationGate } from "@/lib/server/student-verification";
 import { rateLimit } from "@/lib/server/rate-limit";
@@ -210,6 +210,7 @@ export async function POST(request: Request) {
         minSemester: minSem, maxSemester: maxSem,
       },
     });
+    if (status === "approved") await notifyMatchingStudents(opp);
     return NextResponse.json({
       ok: true, status,
       message: status === "approved" ? "Opportunity is live." : "Submitted. Talaash will review it before it goes public.",
@@ -263,6 +264,7 @@ export async function PATCH(request: Request) {
     await notify(String(opp.posterId), "opportunity",
       decision === "approved" ? `Your opportunity "${opp.title}" is approved and live.` : `Your opportunity "${opp.title}" was ${decision}: ${reason}`,
       "/opportunities", me.id);
+    if (decision === "approved") await notifyMatchingStudents(opp);
     return NextResponse.json({ ok: true, status: decision });
   } catch (error) { return serverError(error, "PATCH /api/opportunities"); }
 }

@@ -58,7 +58,7 @@ export default function OpportunitiesPage() {
       </div>
 
       <section className="mt-8 space-y-4">
-        {items.length === 0 && <p className="rounded-xl bg-neutral-50 p-6 text-neutral-600">No live opportunities here yet. Companies and Talaash admin add verified opportunities with deadlines.</p>}
+        {items.length === 0 && <div className="rounded-xl bg-neutral-50 p-6 text-neutral-600"><p className="font-semibold text-neutral-800">No live opportunities here yet.</p><p className="mt-1 text-sm">New verified scholarships, internships and jobs are added with real deadlines. Follow companies and complete your profile skills — matching opportunities will notify you.</p><div className="mt-4 flex flex-wrap gap-2"><a href="/companies" className="rounded-full bg-[#403653] px-4 py-2 text-sm font-bold text-white">Follow companies</a><a href="/profile" className="rounded-full border px-4 py-2 text-sm font-bold">Complete my profile</a></div></div>}
         {items.map((o) => (
           <article key={o.id} className="rounded-2xl border bg-white p-5 shadow-sm">
             <div className="flex flex-wrap items-center gap-2 text-xs">

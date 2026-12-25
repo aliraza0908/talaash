@@ -4,7 +4,8 @@ import Link from "next/link";
 import { motion } from "framer-motion";
 import { ArrowUpRight, BadgeCheck, GraduationCap, Sparkles } from "lucide-react";
 import { useMemo, useState } from "react";
-import Hero3D from "./Hero3D";
+import dynamic from "next/dynamic";
+const Hero3D = dynamic(() => import("./Hero3D"), { ssr: false, loading: () => <div aria-hidden="true" className="min-h-[320px]" /> });
 import Ribbon from "./Ribbon";
 import { MaskedLine, ParticleField, ScrollBadge, StarSpecks, TypewriterPill } from "./motion";
 
@@ -37,10 +38,10 @@ export default function Hero() {
           </motion.div>
 
           <h1 className="mt-7 max-w-[640px] font-display text-[3.4rem] font-bold leading-[0.98] tracking-[-0.045em] text-cream sm:text-7xl lg:text-[5.6rem]">
-            <MaskedLine delay={0.1}>Your talent</MaskedLine>
-            <MaskedLine delay={0.2}>deserves</MaskedLine>
+            <MaskedLine delay={0.1}>Scholarships,</MaskedLine>
+            <MaskedLine delay={0.2}>internships &amp;</MaskedLine>
             <MaskedLine delay={0.3}>
-              <em className="font-serif font-normal italic tracking-[-0.02em] text-lavender">a real beginning.</em>
+              <em className="font-serif font-normal italic tracking-[-0.02em] text-lavender">first jobs.</em>
             </MaskedLine>
           </h1>
 
@@ -50,7 +51,7 @@ export default function Hero() {
             transition={{ delay: 0.5, duration: 0.7 }}
             className="mt-7 max-w-lg text-base leading-7 text-cream/65 sm:text-lg"
           >
-            Meet your people, share your work and turn what you know into what comes next. A professional home for Pakistan&apos;s students and fresh graduates.
+            For Pakistani students and fresh graduates: verified opportunities in one place, apply with your profile. Companies hire verified student talent here.
           </motion.p>
 
           <motion.div
@@ -72,7 +73,7 @@ export default function Hero() {
               className="group relative inline-flex items-center overflow-hidden rounded-full border border-cream/30 px-6 py-3.5 text-sm font-bold text-cream transition active:scale-95"
             >
               <span aria-hidden="true" className="absolute inset-0 translate-y-full rounded-full bg-lavenderDeep transition-transform duration-300 ease-out group-hover:translate-y-0" />
-              <span className="relative">Hire Talent</span>
+              <span className="relative">Join as Company</span>
               <ArrowUpRight className="relative ml-1.5 h-4 w-4 transition-transform duration-300 group-hover:-translate-y-0.5 group-hover:translate-x-0.5" />
             </Link>
           </motion.div>

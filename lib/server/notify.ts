@@ -1,6 +1,7 @@
 import mongoose from "mongoose";
 import { Follow, Notification, User } from "./models";
 import { sendEmail } from "./email";
+import { RetentionSettings } from "./retention-models";
 
 /**
  * Create an in-app notification. Never throws: a failed notification must not
@@ -125,4 +126,33 @@ export async function notifyFollowersOfClientPost(opts: {
     console.error("[notify] notifyFollowersOfClientPost failed", error);
     return { notified: 0, emailed: 0 };
   }
+}
+
+/** New approved opportunity: notify students whose skills appear in it. */
+export async function notifyMatchingStudents(opp: { title: string; description: string; type: string; posterId?: unknown }) {
+  try {
+    const text = `${opp.title} ${opp.description}`.toLowerCase();
+    const students = await User.find({ role: "Student", banned: { $ne: true }, skills: { $exists: true, $ne: [] } })
+      .select("email name skills emailVerified").limit(500).lean();
+    const skillMatched = students.filter((s: any) => (s.skills || []).some((sk: string) => sk && text.includes(String(sk).toLowerCase())));
+    if (!skillMatched.length) return { notified: 0, emailed: 0 };
+    // Respect each member's notification preferences: instant-matched off
+    // means no alert at all; digest members get the in-app note now and
+    // the email inside their digest, not an instant email.
+    const prefRows = await RetentionSettings.find({ userId: { $in: skillMatched.map((s: any) => s._id) } })
+      .select("userId instantMatched emailDigest").lean().catch(() => []);
+    const prefs = new Map((prefRows as any[]).map((r) => [String(r.userId), r]));
+    const matched = skillMatched.filter((s: any) => prefs.get(String(s._id))?.instantMatched !== false);
+    if (!matched.length) return { notified: 0, emailed: 0 };
+    await Notification.insertMany(matched.map((s: any) => ({
+      userId: s._id, type: "opportunity_match",
+      text: `New ${opp.type} matching your skills: ${opp.title}`,
+      link: "/opportunities",
+    })), { ordered: false }).catch(() => {});
+    const site = (process.env.NEXT_PUBLIC_SITE_URL || "https://talaash.microx.tech").replace(/\/$/, "");
+    const results = await Promise.allSettled(matched.filter((s: any) => s.email && s.emailVerified && (prefs.get(String(s._id))?.emailDigest || "daily") === "instant").slice(0, 80).map((s: any) =>
+      sendEmail(s.email, `New ${opp.type} matching your skills on Talaash`,
+        `<div style="font-family:sans-serif"><h2>${escapeHtml(opp.title)}</h2><p>A new ${escapeHtml(opp.type)} matching your skills is live on Talaash. Check the deadline and eligibility, then apply with your profile.</p><p><a href="${site}/opportunities">Open opportunities</a></p></div>`)));
+    return { notified: matched.length, emailed: results.filter((r) => r.status === "fulfilled" && (r.value as any)?.sent).length };
+  } catch (e) { console.error("[notify] matching failed", e); return { notified: 0, emailed: 0 }; }
 }

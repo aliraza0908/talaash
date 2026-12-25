@@ -56,6 +56,8 @@ export type ProfileRow = {
   roll_number?: string | null;
   phone?: string | null;
   show_phone?: boolean;
+  weekly_digest?: boolean;
+  profile_complete?: boolean;
   company_status?: string | null;
   student_card_submitted?: boolean;
   student_card_rejection_reason?: string | null;
@@ -118,6 +120,7 @@ export function normalizeProfile(raw: unknown): ProfileRow | null {
     roll_number: str(r.roll_number),
     student_card_submitted: Boolean(r.student_card_submitted),
     student_card_rejection_reason: str(r.student_card_rejection_reason),
+    profile_complete: Boolean(r.profile_complete),
   };
 }
 

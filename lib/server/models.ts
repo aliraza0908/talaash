@@ -70,6 +70,7 @@ const userSchema = new Schema({
   // owner explicitly opts in with showPhone. Never in search results.
   phone: { type: String, maxlength: 20 },
   showPhone: { type: Boolean, default: false },
+  weeklyDigest: { type: Boolean, default: false },
   blockedUsers: { type: [{ type: Schema.Types.ObjectId, ref: "User" }], default: [] },
   gender: { type: String, enum: ["female", "male", "other", null], default: null },
   province: { type: String, maxlength: 60 },

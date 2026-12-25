@@ -7,6 +7,7 @@ import { ensureAdmin, isAdminEmail } from "@/lib/server/admin";
 import { LIMITS, cleanAffiliations, cleanCgpa, cleanInternships, cleanProjects, cleanSkills, nameError, normalizeRollNumber, rollNumberError, textError } from "@/lib/limits";
 import { DUPLICATE_ROLL_ERROR, duplicateRollFlag, isTrusted, studentVerification } from "@/lib/server/student-verification";
 import { businessTypeError, degreeError, industryError, instituteError, instituteMatchesEmail, instituteMismatchError, semesterError } from "@/lib/profile-options";
+import { isProfileComplete } from "@/lib/retention";
 
 function publicProfile(user: Record<string, unknown>, includeEmail: boolean) {
   return {
@@ -58,6 +59,9 @@ function publicProfile(user: Record<string, unknown>, includeEmail: boolean) {
     // Phone/WhatsApp hidden unless owner opted in (or viewing own).
     phone: includeEmail || user.showPhone === true ? (user.phone || null) : null,
     show_phone: user.showPhone === true,
+    weekly_digest: user.weeklyDigest === true,
+    // Earned badge: every core profile checklist item is filled in.
+    profile_complete: isProfileComplete(user as Parameters<typeof isProfileComplete>[0]),
     company_status: user.role === "Client" ? (user.companyStatus || "approved") : null,
     verified: isTrusted(user),
     // Public badge only; card image and roll number never leave the
@@ -175,6 +179,7 @@ export async function PATCH(request: Request) {
       patch.phone = value || null;
     }
     if (body.show_phone !== undefined) patch.showPhone = body.show_phone === true;
+    if (body.weekly_digest !== undefined) patch.weeklyDigest = body.weekly_digest === true;
     if (body.province !== undefined) {
       const value = String(body.province || "").trim().slice(0, 60);
       patch.province = value || null;
