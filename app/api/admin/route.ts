@@ -7,6 +7,7 @@ import { isValidId, serializePost, toIso } from "@/lib/server/serialize";
 import { CARD_REJECT_REASONS, duplicateRollFlag, studentVerification } from "@/lib/server/student-verification";
 import { sendTemplated } from "@/lib/server/email";
 import { companyDecisionEmail, escrowEmail, studentDecisionEmail } from "@/lib/server/email-templates";
+import { MarketOrder } from "@/lib/server/marketplace-models";
 
 // Admin gate is the shared requireAdmin() in lib/server/admin-audit.ts:
 // live DB role check (a demoted/banned admin's JWT stops working) plus
@@ -269,6 +270,14 @@ export async function PATCH(request: Request) {
         status: next,
         ...(note ? { adminNote: note } : {}),
       });
+      // Marketplace order follows its escrow: funded -> work starts,
+      // rejected/refunded -> cancelled, released -> completed.
+      const marketStatus = next === "funded" ? "in_progress" : next === "released" ? "completed" : "cancelled";
+      await MarketOrder.updateMany(
+        { escrowId: body.escrow_id, status: { $nin: ["completed", "cancelled", "disputed"] } },
+        { status: marketStatus, ...(marketStatus === "completed" ? { completedAt: new Date() } : {}),
+          $push: { timeline: { event: `escrow_${next}`, at: new Date() } } },
+      );
       const title = (order.postId as { title?: string } | null)?.title || "the gig";
       const amount = `PKR ${Number(order.amountPkr).toLocaleString("en-US")}`;
       const messages: Record<string, [string, string]> = {

@@ -149,6 +149,16 @@ const postSchema = new Schema({
   eventLocation: { type: String, maxlength: 160 },
   pollOptions: { type: [{ text: { type: String, maxlength: 120 }, votes: [{ type: Schema.Types.ObjectId, ref: "User" }] }], default: [] },
   comments: [{ authorId: { type: Schema.Types.ObjectId, ref: "User" }, body: { type: String, maxlength: LIMITS.comment }, createdAt: { type: Date, default: Date.now } }],
+  // Fiverr-style gig fields (25 Dec 2026). Old gigs have none of these;
+  // the API derives default Basic/Standard/Premium packages from price.
+  category: { type: String, maxlength: 60, index: true },
+  subcategory: { type: String, maxlength: 60 },
+  gigStatus: { type: String, enum: ["active", "paused", "draft"], default: "active", index: true },
+  packages: { type: [{ name: { type: String, enum: ["Basic", "Standard", "Premium"] }, title: { type: String, maxlength: 80 }, description: { type: String, maxlength: 500 }, pricePkr: { type: Number, min: 100, max: LIMITS.priceMax }, deliveryDays: { type: Number, min: 1, max: 90 }, revisions: { type: Number, min: 0, max: 20 }, features: [{ type: String, maxlength: 120 }] }], default: [] },
+  extras: { type: [{ title: { type: String, maxlength: 100 }, pricePkr: { type: Number, min: 100, max: LIMITS.priceMax }, extraDays: { type: Number, min: 0, max: 30 } }], default: [] },
+  faqs: { type: [{ question: { type: String, maxlength: 200 }, answer: { type: String, maxlength: 1000 } }], default: [] },
+  requirements: { type: [{ type: String, maxlength: 200 }], default: [] },
+  searchTags: { type: [{ type: String, maxlength: 40 }], default: [] },
 }, { timestamps: true });
 postSchema.index({ createdAt: -1 });
 
