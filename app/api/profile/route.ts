@@ -100,6 +100,8 @@ function publicProfile(user: Record<string, unknown>, includeEmail: boolean) {
           roll_number: user.rollNumber || null,
           student_card_submitted: Boolean(user.studentCardUrl || user.studentCardUploadId),
           student_card_rejection_reason: user.studentCardRejectionReason || null,
+          email_verified: Boolean(user.emailVerified),
+          company_rejection_reason: user.companyRejectionReason || null,
         }
       : {}),
     is_admin: user.role === "Admin" || isAdminEmail(user.email),
