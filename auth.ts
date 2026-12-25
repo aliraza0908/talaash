@@ -4,6 +4,7 @@ import bcrypt from "bcryptjs";
 import { connectDb } from "@/lib/server/db";
 import { User } from "@/lib/server/models";
 import { ensureAdmin } from "@/lib/server/admin";
+import { emailError } from "@/lib/limits";
 
 // Auth.js (NextAuth v5) credentials auth on MongoDB.
 // A user can only sign in after email OTP verification (emailVerified set).
@@ -16,7 +17,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       async authorize(credentials) {
         const email = String(credentials?.email || "").toLowerCase();
         const password = String(credentials?.password || "");
-        if (!email || !password) return null;
+        if (!email || !password || emailError(email)) return null;
         await connectDb();
         const user = await User.findOne({ email });
         if (!user || user.banned) return null;

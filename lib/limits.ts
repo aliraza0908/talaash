@@ -44,10 +44,96 @@ export function nameError(name: string): string | null {
   return null;
 }
 
-export function emailError(email: string): string | null {
+const KNOWN_EMAIL_DOMAINS = [
+  "gmail.com", "yahoo.com", "hotmail.com", "outlook.com", "icloud.com",
+  "live.com", "msn.com", "aol.com", "proton.me", "protonmail.com",
+];
+const COMMON_TLDS = new Set([
+  "com", "net", "org", "edu", "gov", "io", "co", "me", "info", "biz",
+  "pk", "uk", "us", "ae", "sa", "in", "bd", "lk", "np", "de", "fr",
+]);
+
+function editDistance(a: string, b: string): number {
+  const rows = Array.from({ length: a.length + 1 }, (_, i) => [i]);
+  for (let j = 1; j <= b.length; j++) rows[0][j] = j;
+  for (let i = 1; i <= a.length; i++) {
+    for (let j = 1; j <= b.length; j++) {
+      rows[i][j] = Math.min(
+        rows[i - 1][j] + 1,
+        rows[i][j - 1] + 1,
+        rows[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1),
+      );
+    }
+  }
+  return rows[a.length][b.length];
+}
+
+/**
+ * Strict email validation, shared by the UI and every API route.
+ * Rejects repeated endings (gmail.com.com, .pk.pk), consecutive dots,
+ * leading/trailing dots or hyphens in domain labels, missing TLD,
+ * spaces, multiple @, and near-miss provider typos (gmial.com).
+ */
+export function emailError(rawEmail: string): string | null {
+  const email = rawEmail.trim().toLowerCase();
   if (!email) return "Email address is required.";
   if (email.length > LIMITS.email) return `Email address is too long (${LIMITS.email} characters max).`;
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return "Enter a valid email address.";
+  if (/\s/.test(email)) return "Email address cannot contain spaces.";
+  const parts = email.split("@");
+  if (parts.length !== 2) return "Enter a valid email address with one @.";
+  const [local, domain] = parts;
+  if (!local || local.length > 64) return "Enter a valid email address.";
+  if (!/^[a-z0-9!#$%&'*+/=?^_`{|}~.-]+$/.test(local)) return "Enter a valid email address.";
+  if (local.startsWith(".") || local.endsWith(".") || local.includes("..")) {
+    return "Email address cannot start, end, or repeat dots before the @.";
+  }
+  if (!domain || !domain.includes(".")) {
+    return "Enter a valid email address, for example you@university.edu.pk.";
+  }
+  if (domain.startsWith(".") || domain.endsWith(".") || domain.includes("..")) {
+    return "The part after @ is not a valid domain. Check for extra dots.";
+  }
+  const labels = domain.split(".");
+  for (const label of labels) {
+    if (!/^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/.test(label)) {
+      return "The part after @ is not a valid domain. Check for extra dots or hyphens.";
+    }
+  }
+  const tld = labels[labels.length - 1];
+  if (!/^[a-z]{2,24}$/.test(tld)) {
+    return "Enter a valid email address with a proper ending, for example .com or .edu.pk.";
+  }
+  // TLD allowlist: lookalikes (.cam, .con, .cmo, .comm) and gibberish
+  // endings are rejected instead of silently accepted.
+  const VALID_TLDS = new Set([
+    "com", "net", "org", "edu", "gov", "mil", "int", "io", "co", "me",
+    "info", "biz", "app", "dev", "ai", "tech", "site", "online", "store",
+    "pk", "uk", "us", "ae", "sa", "in", "bd", "lk", "np", "de", "fr",
+    "ca", "au", "nz", "sg", "my", "id", "ph", "vn", "th", "jp", "kr",
+    "cn", "hk", "tw", "qa", "kw", "om", "bh", "eg", "za", "ng", "ke",
+    "br", "mx", "es", "it", "nl", "se", "no", "dk", "fi", "pl", "tr",
+    "ru", "ua", "ch", "be", "at", "ie", "pt", "gr", "cz", "hu", "ro",
+    "il", "ir", "iq", "af", "uz", "kz", "az", "ge", "am", "by", "rs",
+    "hr", "sk", "si", "lt", "lv", "ee", "is", "lu", "mt", "cy", "eu",
+  ]);
+  if (!VALID_TLDS.has(tld)) {
+    const lookalike = ["cam", "con", "cmo", "ocm", "comm", "vom", "xom", "cm", "om"].includes(tld);
+    return lookalike
+      ? `".${tld}" is not a valid email ending. Did you mean ".com"?`
+      : `".${tld}" is not a valid email ending. Use a proper ending like .com or .edu.pk.`;
+  }
+  for (let i = 1; i < labels.length; i++) {
+    if (labels[i] === labels[i - 1] && COMMON_TLDS.has(labels[i])) {
+      return `That email ends with ".${labels[i]}.${labels[i]}". Remove the repeated ending.`;
+    }
+  }
+  if (!KNOWN_EMAIL_DOMAINS.includes(domain)) {
+    for (const known of KNOWN_EMAIL_DOMAINS) {
+      if (editDistance(domain, known) <= 2) {
+        return `Did you mean ${local}@${known}? Check the email address.`;
+      }
+    }
+  }
   return null;
 }
 
