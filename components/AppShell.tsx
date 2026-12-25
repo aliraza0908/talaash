@@ -7,7 +7,7 @@ import { BriefcaseBusiness, Grid2X2, Home, Menu, MessageCircle, Search, Share2, 
 
 const links = [
   { href: "/feed", label: "My feed", icon: Home },
-  { href: "/explore", label: "Opportunities", icon: BriefcaseBusiness },
+  { href: "/opportunities", label: "Opportunities", icon: BriefcaseBusiness },
   { href: "/saved", label: "Saved", icon: Grid2X2 },
   { href: "/network", label: "My network", icon: Users },
   { href: "/messages", label: "Messages", icon: MessageCircle },
@@ -48,9 +48,9 @@ export default function AppShell({ children, active = "My feed" }: { children: R
       <p className="mb-3 text-[10px] uppercase tracking-[.22em] text-[#aaa1b5]">My workspace</p>
       <div className="space-y-1">{links.map(({ href, label, icon: Icon }) => <Link key={href} href={href} onClick={() => setMenuOpen(false)} className={`flex items-center gap-4 rounded-xl px-4 py-4 text-base ${active === label ? "bg-[#4b4054] text-white" : "text-[#d1ccd7] hover:bg-[#3a3342]"}`}><Icon className="h-6 w-6" />{label}{label === "Opportunities" && <span className="ml-auto rounded border border-[#b8adbf] px-1 text-[9px] uppercase">Explore</span>}</Link>)}</div>
       <p className="mb-3 mt-10 text-[10px] uppercase tracking-[.22em] text-[#aaa1b5]">Your next chapter</p>
-      <div className="space-y-1 text-[#d1ccd7]"><Link href="/explore" className="flex items-center gap-4 px-4 py-4"><Sparkles className="h-6 w-6" />Explore gigs</Link><Link href="/saved" className="flex items-center gap-4 px-4 py-4"><BriefcaseBusiness className="h-6 w-6" />Saved posts & gigs</Link><Link href="/profile" className="flex items-center gap-4 px-4 py-4"><Users className="h-6 w-6" />My profile</Link></div>
-      <div className="mt-auto rounded-2xl border border-[#66576f] bg-gradient-to-br from-[#4d3d58] to-[#332b3d] p-6"><Sparkles className="h-7 w-7 text-[#e2d5a5]" /><h3 className="mt-6 text-xl">You have the skills.<br />Let your work speak.</h3><p className="mt-5 text-xs leading-5 text-[#bcb2c3]">Take the next step in your professional journey.</p><Link href="/profile" className="mt-6 block border-t border-[#66576f] pt-4 text-sm">Complete my profile ↗</Link></div>
-      <Link href="/profile" className="mt-8 block border-t border-[#4c4451] pt-5 text-sm text-[#d1ccd7]">◯ &nbsp; Your professional profile</Link>
+      <div className="space-y-1 text-[#d1ccd7]"><Link href="/companies" className="flex items-center gap-4 px-4 py-4"><BriefcaseBusiness className="h-6 w-6" />Companies</Link><Link href="/talent" className="flex items-center gap-4 px-4 py-4"><Search className="h-6 w-6" />Find talent</Link><Link href="/explore" className="flex items-center gap-4 px-4 py-4"><Sparkles className="h-6 w-6" />Explore gigs</Link><Link href="/saved" className="flex items-center gap-4 px-4 py-4"><BriefcaseBusiness className="h-6 w-6" />Saved posts & gigs</Link><Link href="/profile" className="flex items-center gap-4 px-4 py-4"><Users className="h-6 w-6" />My profile</Link></div>
+      <div className="mt-auto rounded-2xl border border-[#66576f] bg-gradient-to-br from-[#4d3d58] to-[#332b3d] p-6"><Sparkles className="h-7 w-7 text-[#e2d5a5]" /><h3 className="mt-6 text-xl">You have the skills.<br />Let your work speak.</h3><p className="mt-5 text-xs leading-5 text-[#bcb2c3]">Students and companies, one profile at a time.</p><Link href="/profile" className="mt-6 block border-t border-[#66576f] pt-4 text-sm">Complete my profile ↗</Link></div>
+      <Link href="/profile" className="mt-8 block border-t border-[#4c4451] pt-5 text-sm text-[#d1ccd7]">◯ &nbsp; Your profile</Link>
     </aside></div>}
   </div>;
 }

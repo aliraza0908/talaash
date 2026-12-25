@@ -4,7 +4,7 @@ import { User } from "@/lib/server/models";
 import { getAuthUser, readJson, serverError, unauthorized } from "@/lib/server/http";
 import { isValidId } from "@/lib/server/serialize";
 import { ensureAdmin, isAdminEmail } from "@/lib/server/admin";
-import { LIMITS, cleanSkills, nameError, normalizeRollNumber, rollNumberError, textError } from "@/lib/limits";
+import { LIMITS, cleanAffiliations, cleanCgpa, cleanInternships, cleanProjects, cleanSkills, nameError, normalizeRollNumber, rollNumberError, textError } from "@/lib/limits";
 import { isTrusted, studentVerification } from "@/lib/server/student-verification";
 import { businessTypeError, degreeError, industryError, instituteError, instituteMatchesEmail, instituteMismatchError, semesterError } from "@/lib/profile-options";
 
@@ -27,6 +27,34 @@ function publicProfile(user: Record<string, unknown>, includeEmail: boolean) {
     company_type: user.companyType || null,
     industry: user.industry || null,
     description: user.description || null,
+    cgpa: typeof user.cgpa === "number" ? user.cgpa : null,
+    gender: includeEmail ? (user.gender || null) : null,
+    province: user.province || null,
+    projects: Array.isArray(user.projects)
+      ? (user.projects as Record<string, unknown>[]).map((item) => ({
+          title: item.title || "",
+          description: item.description || "",
+          link: item.link || null,
+        }))
+      : [],
+    internships: Array.isArray(user.internships)
+      ? (user.internships as Record<string, unknown>[]).map((item) => ({
+          organization: item.organization || "",
+          role: item.role || "",
+          duration: item.duration || "",
+        }))
+      : [],
+    affiliations: Array.isArray(user.affiliations)
+      ? (user.affiliations as Record<string, any>[]).map((item) => {
+          const company = item.companyId && typeof item.companyId === "object" ? item.companyId : null;
+          return {
+            company_id: String(company?._id || item.companyId || ""),
+            company_name: company?.companyName || company?.name || null,
+            company_avatar_url: company?.avatarUrl || null,
+            role: item.role || "",
+          };
+        }).filter((item) => item.company_id)
+      : [],
     verified: isTrusted(user),
     // Public badge only; card image and roll number never leave the
     // owner/admin views below.
@@ -55,11 +83,41 @@ export async function GET(request: Request) {
       return NextResponse.json({ error: "Invalid profile." }, { status: 400 });
     }
     await connectDb();
-    const user = await User.findById(viewedId).lean();
+    const user = await User.findById(viewedId)
+      .populate("affiliations.companyId", "name companyName avatarUrl role")
+      .lean();
     if (!user) return NextResponse.json({ error: "Profile not found." }, { status: 404 });
+    // People under a company page: students who linked this company.
+    let people: Record<string, unknown>[] = [];
+    if ((user as Record<string, unknown>).role === "Client") {
+      const rows = await User.find({
+        "affiliations.companyId": viewedId,
+        emailVerified: { $ne: null },
+        banned: { $ne: true },
+        studentVerificationStatus: { $nin: ["pending", "rejected"] },
+      })
+        .select("name avatarUrl institute degree semester city skills affiliations")
+        .sort({ createdAt: -1 })
+        .limit(50)
+        .lean();
+      people = rows.map((row: Record<string, any>) => ({
+        id: String(row._id),
+        name: row.name,
+        avatar_url: row.avatarUrl || null,
+        institute: row.institute || null,
+        degree: row.degree || null,
+        semester: row.semester || null,
+        city: row.city || null,
+        skills: row.skills || [],
+        affiliation_role:
+          (row.affiliations || []).find(
+            (item: Record<string, unknown>) => String(item.companyId) === viewedId,
+          )?.role || "",
+      }));
+    }
     if (viewedId === me.id) await ensureAdmin(user as { _id: unknown; email?: unknown; role?: unknown; banned?: unknown });
     return NextResponse.json({
-      profile: publicProfile(user as Record<string, unknown>, viewedId === me.id),
+      profile: { ...publicProfile(user as Record<string, unknown>, viewedId === me.id), people },
     });
   } catch (error) {
     return serverError(error, "GET /api/profile");
@@ -97,6 +155,35 @@ export async function PATCH(request: Request) {
       const { skills, error } = cleanSkills(body.skills);
       if (error) return NextResponse.json({ error }, { status: 400 });
       patch.skills = skills;
+    }
+    if (body.cgpa !== undefined) {
+      const { cgpa, error } = cleanCgpa(body.cgpa);
+      if (error) return NextResponse.json({ error }, { status: 400 });
+      patch.cgpa = cgpa;
+    }
+    if (body.gender !== undefined) {
+      if (!["female", "male", "other", null, ""].includes(body.gender)) return NextResponse.json({ error: "Choose a valid gender." }, { status: 400 });
+      patch.gender = body.gender || null;
+    }
+    if (body.province !== undefined) {
+      const value = String(body.province || "").trim().slice(0, 60);
+      patch.province = value || null;
+    }
+    if (body.projects !== undefined) {
+      const { projects, error } = cleanProjects(body.projects);
+      if (error) return NextResponse.json({ error }, { status: 400 });
+      patch.projects = projects;
+    }
+    if (body.internships !== undefined) {
+      const { internships, error } = cleanInternships(body.internships);
+      if (error) return NextResponse.json({ error }, { status: 400 });
+      patch.internships = internships;
+    }
+    let affiliationInputs: { company_id: string; role: string }[] | null = null;
+    if (body.affiliations !== undefined) {
+      const { affiliations, error } = cleanAffiliations(body.affiliations);
+      if (error) return NextResponse.json({ error }, { status: 400 });
+      affiliationInputs = affiliations;
     }
     if ("name" in patch) {
       const invalid = nameError(String(patch.name || ""));
@@ -137,7 +224,26 @@ export async function PATCH(request: Request) {
       patch.studentVerificationStatus = "pending";
       patch.studentCardReviewedAt = null;
     }
-    const user = await User.findByIdAndUpdate(me.id, patch, { new: true, runValidators: true }).lean();
+    if (affiliationInputs) {
+      if (affiliationInputs.some((item) => item.company_id === me.id)) {
+        return NextResponse.json({ error: "You cannot add your own page as your company." }, { status: 400 });
+      }
+      if (affiliationInputs.length) {
+        const companies = await User.find({
+          _id: { $in: affiliationInputs.map((item) => item.company_id) },
+          role: "Client",
+          emailVerified: { $ne: null },
+          banned: { $ne: true },
+        }).select("_id").lean();
+        if (companies.length !== affiliationInputs.length) {
+          return NextResponse.json({ error: "Choose a company page that exists on Talaash." }, { status: 400 });
+        }
+      }
+      patch.affiliations = affiliationInputs.map((item) => ({ companyId: item.company_id, role: item.role }));
+    }
+    const user = await User.findByIdAndUpdate(me.id, patch, { new: true, runValidators: true })
+      .populate("affiliations.companyId", "name companyName avatarUrl role")
+      .lean();
     if (!user) return NextResponse.json({ error: "Profile not found." }, { status: 404 });
     return NextResponse.json({
       profile: publicProfile(user as Record<string, unknown>, true),
