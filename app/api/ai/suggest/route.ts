@@ -26,7 +26,7 @@ function templateSuggestion(input: {
   if (input.kind === "client") {
     const who = input.name || "We";
     const type = input.businessType ? input.businessType.toLowerCase() : "business";
-    const industry = input.industry ? ` in ${input.industry.toLowerCase()}` : "";
+    const industry = input.industry ? ` in ${input.industry}` : "";
     const city = input.city ? ` based in ${input.city}` : "";
     const focus = words.length
       ? ` We are looking for talented students for ${words.join(", ")}.`
