@@ -1,0 +1,72 @@
+import mongoose, { Schema, models, model } from "mongoose";
+
+const userSchema = new Schema({
+  name: { type: String, required: true },
+  email: { type: String, required: true, unique: true, lowercase: true, index: true },
+  passwordHash: { type: String, required: true },
+  role: { type: String, enum: ["Student", "Client", "Professor", "Admin"], default: "Student", index: true },
+  emailVerified: { type: Date, default: null },
+  institute: String, degree: String, semester: String, city: String,
+  skills: { type: [String], default: [] },
+  bio: String, workWanted: String, companyType: String, description: String,
+  avatarUrl: String,
+  verified: { type: Boolean, default: false },
+  banned: { type: Boolean, default: false },
+}, { timestamps: true });
+
+const otpSchema = new Schema({
+  email: { type: String, required: true, lowercase: true, index: true },
+  codeHash: { type: String, required: true },
+  purpose: { type: String, enum: ["signup", "login", "reset"], default: "signup" },
+  attempts: { type: Number, default: 0 },
+  expiresAt: { type: Date, required: true, index: { expireAfterSeconds: 0 } },
+}, { timestamps: true });
+
+const postSchema = new Schema({
+  authorId: { type: Schema.Types.ObjectId, ref: "User", required: true, index: true },
+  postType: { type: String, enum: ["post", "project", "gig", "request"], default: "post", index: true },
+  title: String, body: { type: String, required: true }, price: Number,
+  media: { type: [{ url: String, type: String, name: String }], default: [] },
+  likes: [{ type: Schema.Types.ObjectId, ref: "User" }],
+  comments: [{ authorId: { type: Schema.Types.ObjectId, ref: "User" }, body: String, createdAt: { type: Date, default: Date.now } }],
+}, { timestamps: true });
+postSchema.index({ createdAt: -1 });
+
+const connectionSchema = new Schema({
+  requesterId: { type: Schema.Types.ObjectId, ref: "User", required: true, index: true },
+  receiverId: { type: Schema.Types.ObjectId, ref: "User", required: true, index: true },
+  status: { type: String, enum: ["pending", "accepted", "declined"], default: "pending" },
+}, { timestamps: true });
+connectionSchema.index({ requesterId: 1, receiverId: 1 }, { unique: true });
+
+const conversationSchema = new Schema({
+  memberIds: [{ type: Schema.Types.ObjectId, ref: "User", index: true }],
+  lastMessageAt: Date,
+}, { timestamps: true });
+
+const messageSchema = new Schema({
+  conversationId: { type: Schema.Types.ObjectId, ref: "Conversation", required: true, index: true },
+  senderId: { type: Schema.Types.ObjectId, ref: "User", required: true },
+  body: { type: String, required: true },
+  readAt: Date,
+}, { timestamps: true });
+
+const notificationSchema = new Schema({
+  userId: { type: Schema.Types.ObjectId, ref: "User", required: true, index: true },
+  type: String, text: String, link: String, read: { type: Boolean, default: false },
+}, { timestamps: true });
+
+const savedPostSchema = new Schema({
+  userId: { type: Schema.Types.ObjectId, ref: "User", required: true, index: true },
+  postId: { type: Schema.Types.ObjectId, ref: "Post", required: true },
+}, { timestamps: true });
+savedPostSchema.index({ userId: 1, postId: 1 }, { unique: true });
+
+export const User = models.User || model("User", userSchema);
+export const OtpCode = models.OtpCode || model("OtpCode", otpSchema);
+export const Post = models.Post || model("Post", postSchema);
+export const Connection = models.Connection || model("Connection", connectionSchema);
+export const Conversation = models.Conversation || model("Conversation", conversationSchema);
+export const Message = models.Message || model("Message", messageSchema);
+export const Notification = models.Notification || model("Notification", notificationSchema);
+export const SavedPost = models.SavedPost || model("SavedPost", savedPostSchema);

@@ -2,11 +2,11 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { FormEvent, useMemo, useState } from "react";
+import { FormEvent, useEffect, useMemo, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { ArrowLeft, ArrowRight, Check, Eye, EyeOff, LoaderCircle, Mail, Plus, UserRound, X } from "lucide-react";
 import { Role } from "@/types";
-import { createSupabaseBrowserClient } from "@/lib/supabase";
+import { signIn } from "next-auth/react";
 
 const roles: { name: Role; description: string }[] = [
   { name: "Student", description: "Showcase work and find opportunities" },
@@ -29,30 +29,107 @@ export default function AuthPage() {
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
+  const [canResend, setCanResend] = useState(false);
+  const [otpStep, setOtpStep] = useState(false);
+  const [otpCode, setOtpCode] = useState("");
+  const [otpLoading, setOtpLoading] = useState(false);
+  const [resendLoading, setResendLoading] = useState(false);
+  const [resetStep, setResetStep] = useState<0 | 1 | 2>(0);
+  const [resetEmail, setResetEmail] = useState("");
+  const [resetCode, setResetCode] = useState("");
+  const [resetPassword, setResetPassword] = useState("");
+  const [resetConfirm, setResetConfirm] = useState("");
+  const [resetLoading, setResetLoading] = useState(false);
   const passwordScore = useMemo(() => [form.password.length >= 8, /[A-Z]/.test(form.password), /\d/.test(form.password), /[^A-Za-z0-9]/.test(form.password)].filter(Boolean).length, [form.password]);
   const validStudent = role !== "Student" || !form.email || /\.(edu\.pk|ac\.pk)$/.test(form.email.split("@")[1] || "");
   const setField = (field: keyof AuthForm, value: string | File | null) => setForm((current) => ({ ...current, [field]: value }));
 
+  // The /auth/callback route sends users back here with ?error= when an email
+  // confirmation (or password reset) link is invalid or has expired.
+  useEffect(() => {
+    const authError = new URLSearchParams(window.location.search).get("error");
+    if (!authError) return;
+    setMode("login");
+    if (authError === "confirmation") { setError("That email link is invalid or has expired. Enter your email and resend a fresh confirmation link."); setCanResend(true); }
+    else setError("Something went wrong with that email link. Please try again.");
+  }, []);
+
   function addSkill(event?: FormEvent) { event?.preventDefault(); const skill = skillInput.trim(); if (skill && !skills.includes(skill)) setSkills((current) => [...current, skill]); setSkillInput(""); }
   function nextStep() { setError(""); if (step === 1 && (!form.name.trim() || !form.email || form.password.length < 8 || form.password !== form.confirmPassword || !validStudent)) { setError(form.password !== form.confirmPassword ? "Passwords do not match." : "Please complete the required fields."); return; } setStep((current) => Math.min(current + 1, 3)); }
   async function submitAuth(event: FormEvent) {
-    event.preventDefault(); setError(""); setLoading(true);
+    event.preventDefault(); setError(""); setCanResend(false); setLoading(true);
     try {
-      const client = createSupabaseBrowserClient();
-      if (!client) { setMessage(mode === "signup" ? "Demo account ready. Taking you to the workspace." : "Demo login successful."); window.setTimeout(() => router.push("/dashboard"), 500); return; }
-      if (mode === "login") { const result = await client.auth.signInWithPassword({ email: form.email, password: form.password }); if (result.error) { setError(getAuthError(result.error.message)); return; } router.push("/dashboard"); router.refresh(); return; }
-      const result = await client.auth.signUp({ email: form.email, password: form.password, options: { data: { role, name: form.name, institute: role === "Client" ? form.company : form.institute, degree: form.degree, semester: form.semester, city: form.city, skills, bio: form.intro, work_wanted: form.work, company_type: form.companyType, description: form.description } } });
-      if (result.error) { setError(getAuthError(result.error.message)); return; }
-      if (result.data.user && result.data.session) {
-        const profile = { id: result.data.user.id, name: form.name, role, email: form.email, institute: role === "Client" ? form.company : form.institute, degree: form.degree, semester: form.semester, city: form.city, skills, bio: form.intro, work_wanted: form.work, company_type: form.companyType, description: form.description };
-        const profileResult = await client.from("profiles").upsert(profile);
-        if (profileResult.error) { setError(profileResult.error.message); return; }
-        if (form.photo) { const path = `${result.data.user.id}/${Date.now()}-${form.photo.name.replace(/[^a-zA-Z0-9.-]/g, "-")}`; const upload = await client.storage.from("talash-media").upload(path, form.photo, { upsert: true }); if (!upload.error) { const photo = client.storage.from("talash-media").getPublicUrl(path).data.publicUrl; await client.from("profiles").update({ avatar_url: photo }).eq("id", result.data.user.id); } }
-        router.push("/dashboard"); router.refresh();
-      } else { setMessage("Account created. Sign in once email confirmation is complete."); setMode("login"); }
+      if (mode === "login") {
+        const result = await signIn("credentials", { email: form.email, password: form.password, redirect: false });
+        if (result?.error) {
+          if (/EMAIL_NOT_VERIFIED/i.test(result.error)) { setCanResend(true); setOtpStep(true); setError("Your email is not verified yet. Enter the 6-digit code we sent you, or resend a fresh code."); }
+          else setError("Wrong email or password.");
+          return;
+        }
+        router.push("/feed"); router.refresh(); return;
+      }
+      const response = await fetch("/api/auth/register", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: form.name, email: form.email, password: form.password, role, institute: role === "Client" ? form.company : form.institute, degree: form.degree, semester: form.semester, city: form.city, skills, bio: form.intro, work_wanted: form.work, company_type: form.companyType, description: form.description }) });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) { setError(payload.error || "Account could not be created."); return; }
+      setMessage(`We sent a 6-digit verification code to ${form.email}. Enter it below to activate your account.`);
+      setCanResend(true); setOtpStep(true);
     } catch { setError("Something went wrong. Please try again."); } finally { setLoading(false); }
   }
-  function switchMode(nextMode: "signup" | "login") { setMode(nextMode); setStep(1); setError(""); setMessage(""); }
+  async function verifyOtpCode(event: FormEvent) {
+    event.preventDefault(); setError("");
+    const code = otpCode.trim();
+    if (!/^\d{6}$/.test(code)) { setError("Enter the 6-digit code from your email."); return; }
+    setOtpLoading(true);
+    const response = await fetch("/api/auth/verify-otp", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email: form.email, code }) });
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok) { setOtpLoading(false); setError(payload.error || "That code could not be verified."); return; }
+    const login = await signIn("credentials", { email: form.email, password: form.password, redirect: false });
+    setOtpLoading(false);
+    if (login?.error) { setMessage("Email verified. Please log in with your password."); setOtpStep(false); setMode("login"); return; }
+    setMessage("Email verified. Welcome to Talaash.");
+    router.push("/feed"); router.refresh();
+  }
+  function switchMode(nextMode: "signup" | "login") { setMode(nextMode); setStep(1); setError(""); setMessage(""); setCanResend(false); setOtpStep(false); setOtpCode(""); setResetStep(0); setResetCode(""); setResetPassword(""); setResetConfirm(""); }
+  function startReset() { setError(""); setMessage(""); setResetEmail(form.email); setResetStep(1); }
+  async function requestResetCode(event: FormEvent) {
+    event.preventDefault(); setError(""); setMessage("");
+    const email = resetEmail.trim();
+    if (!email) { setError("Enter your email first."); return; }
+    setResetLoading(true);
+    try {
+      const response = await fetch("/api/auth/forgot-password", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email }) });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) { setError(payload.error || "Reset code could not be sent. Please try again."); return; }
+      setMessage(payload.message || `If an account exists for ${email}, we sent a 6-digit reset code. Enter it below with your new password.`);
+      setResetStep(2);
+    } catch { setError("Something went wrong. Please try again."); } finally { setResetLoading(false); }
+  }
+  async function submitReset(event: FormEvent) {
+    event.preventDefault(); setError(""); setMessage("");
+    const code = resetCode.trim();
+    if (!/^\d{6}$/.test(code)) { setError("Enter the 6-digit code from your email."); return; }
+    if (resetPassword.length < 8) { setError("New password must be at least 8 characters."); return; }
+    if (resetPassword !== resetConfirm) { setError("Passwords do not match."); return; }
+    setResetLoading(true);
+    try {
+      const response = await fetch("/api/auth/reset-password", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email: resetEmail.trim(), code, newPassword: resetPassword }) });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) { setError(payload.error || "Password could not be reset. Check the code and try again."); return; }
+      setResetStep(0); setResetCode(""); setResetPassword(""); setResetConfirm("");
+      setField("email", resetEmail.trim()); setField("password", "");
+      setMode("login");
+      setMessage("Password reset. Log in with your new password.");
+    } catch { setError("Something went wrong. Please try again."); } finally { setResetLoading(false); }
+  }
+  async function resendConfirmation() {
+    if (!form.email) { setError("Enter your email first."); return; }
+    setResendLoading(true); setError("");
+    const response = await fetch("/api/auth/resend-otp", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email: form.email }) });
+    const payload = await response.json().catch(() => ({}));
+    setResendLoading(false);
+    if (!response.ok) setError(payload.error || "Code could not be resent.");
+    else { setMessage("A fresh 6-digit code was sent. Please check your inbox (and spam folder)."); setOtpStep(true); }
+  }
 
   return <main className="grid min-h-screen bg-white [color-scheme:light] lg:grid-cols-[.9fr_1.1fr]">
     <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="hidden bg-gradient-to-br from-authPlum via-authPlum to-authGreenDark p-12 text-white lg:flex lg:flex-col lg:justify-between"><div><Link href="/" className="font-display text-2xl font-bold">talash<span className="text-sageLight">.</span></Link><div className="mt-32 max-w-md"><p className="mb-5 text-xs font-bold uppercase tracking-[.2em] text-sageLight">A better first step</p><h1 className="font-display text-6xl font-bold leading-[.95] text-white">Your next opportunity starts here.</h1><p className="mt-8 text-lg leading-8 text-white/80">One profile, a whole community of people invested in what you can become.</p></div></div><p className="text-sm text-white/75">Built for Pakistan's students and fresh graduates.</p></motion.div>
@@ -60,9 +137,13 @@ export default function AuthPage() {
       <div className="mb-8"><div className="mb-6 flex gap-1 rounded-xl bg-[#efece7] p-1 text-sm font-semibold"><button type="button" onClick={() => switchMode("signup")} className={`flex-1 rounded-lg py-2.5 transition ${mode === "signup" ? "bg-authPlum text-white shadow-sm" : "text-authPlum"}`}>Create account</button><button type="button" onClick={() => switchMode("login")} className={`flex-1 rounded-lg py-2.5 transition ${mode === "login" ? "bg-authPlum text-white shadow-sm" : "text-authPlum"}`}>Log in</button></div><h2 className="font-display text-4xl font-bold text-authPlum">{mode === "signup" ? "Let’s get you in." : "Welcome back."}</h2><p className="mt-3 text-authMuted">{mode === "signup" ? "Build a profile people can remember." : "Use your email and password to continue."}</p></div>
       {mode === "signup" && <div className="mb-8"><div className="mb-2 flex justify-between text-xs font-bold text-authMuted"><span>Step {step} of 3</span><span>{Math.round(step / 3 * 100)}%</span></div><div className="h-2 overflow-hidden rounded-full bg-authTrack"><motion.div className="h-full rounded-full bg-authSage" animate={{ width: `${step / 3 * 100}%` }} /></div></div>}
       {message && <div className="mb-5 rounded-xl border border-authSage/30 bg-authSelected p-4 text-sm font-semibold text-authGreen">{message}</div>}
+      {otpStep && <form onSubmit={verifyOtpCode} className="mb-6 rounded-2xl border border-authSage/40 bg-authSelected p-5"><label className="block text-sm font-bold text-authPlum">Verification code<input value={otpCode} onChange={(event) => setOtpCode(event.target.value.replace(/[^0-9]/g, "").slice(0, 6))} inputMode="numeric" autoComplete="one-time-code" placeholder="123456" className={`${inputClass} mt-2 text-center text-2xl font-bold tracking-[.4em]`} /></label><p className="mt-2 text-xs text-authMuted">Enter the 6-digit code sent to {form.email || "your email"}. This proves the email is really yours.</p><button disabled={otpLoading} className="mt-4 flex w-full items-center justify-center rounded-xl bg-authGreen py-3.5 font-semibold text-white transition hover:bg-authGreenDark disabled:opacity-60">{otpLoading ? <LoaderCircle className="h-5 w-5 animate-spin" /> : "Verify code and continue"}</button></form>}
+      {mode === "login" && resetStep === 1 && <form onSubmit={requestResetCode} className="mb-6 rounded-2xl border border-authSage/40 bg-authSelected p-5"><p className="mb-3 text-sm font-bold text-authPlum">Reset your password</p><label className="block text-sm font-bold text-authPlum">Email address<input required type="email" value={resetEmail} onChange={(event) => setResetEmail(event.target.value)} placeholder="you@example.com" className={`${inputClass} mt-2`} /></label><p className="mt-2 text-xs text-authMuted">We will email you a 6-digit code to set a new password.</p>{error && <p className="mt-3 rounded-lg bg-red-50 p-3 text-sm font-semibold text-red-700">{error}</p>}<button disabled={resetLoading} className="mt-4 flex w-full items-center justify-center rounded-xl bg-authGreen py-3.5 font-semibold text-white transition hover:bg-authGreenDark disabled:opacity-60">{resetLoading ? <LoaderCircle className="h-5 w-5 animate-spin" /> : "Send reset code"}</button><button type="button" onClick={() => { setResetStep(0); setError(""); }} className="mt-3 w-full py-1 text-sm font-semibold text-authMuted">Back to log in</button></form>}
+      {mode === "login" && resetStep === 2 && <form onSubmit={submitReset} className="mb-6 rounded-2xl border border-authSage/40 bg-authSelected p-5"><p className="mb-3 text-sm font-bold text-authPlum">Enter code and new password</p><label className="block text-sm font-bold text-authPlum">Reset code<input value={resetCode} onChange={(event) => setResetCode(event.target.value.replace(/[^0-9]/g, "").slice(0, 6))} inputMode="numeric" autoComplete="one-time-code" placeholder="123456" className={`${inputClass} mt-2 text-center text-2xl font-bold tracking-[.4em]`} /></label><p className="mt-2 text-xs text-authMuted">Enter the 6-digit code sent to {resetEmail || "your email"} (check spam too).</p><label className="mt-4 block text-sm font-bold text-authPlum">New password<input required type="password" minLength={8} value={resetPassword} onChange={(event) => setResetPassword(event.target.value)} placeholder="At least 8 characters" className={`${inputClass} mt-2`} /></label><label className="mt-4 block text-sm font-bold text-authPlum">Confirm new password<input required type="password" minLength={8} value={resetConfirm} onChange={(event) => setResetConfirm(event.target.value)} placeholder="Repeat new password" className={`${inputClass} mt-2`} /></label>{error && <p className="mt-3 rounded-lg bg-red-50 p-3 text-sm font-semibold text-red-700">{error}</p>}<button disabled={resetLoading} className="mt-4 flex w-full items-center justify-center rounded-xl bg-authGreen py-3.5 font-semibold text-white transition hover:bg-authGreenDark disabled:opacity-60">{resetLoading ? <LoaderCircle className="h-5 w-5 animate-spin" /> : "Reset password"}</button><button type="button" disabled={resetLoading} onClick={() => setResetStep(1)} className="mt-3 w-full py-1 text-sm font-semibold text-authMuted">Resend code</button><button type="button" onClick={() => { setResetStep(0); setError(""); setMessage(""); }} className="w-full py-1 text-sm font-semibold text-authMuted">Back to log in</button></form>}
       <form onSubmit={submitAuth}><AnimatePresence mode="wait"><motion.div key={`${mode}-${step}`} initial={{ opacity: 0, x: 14 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -14 }} transition={{ duration: .2 }}>{mode === "login" ? <LoginFields form={form} setField={setField} showPassword={showPassword} setShowPassword={setShowPassword} /> : step === 1 ? <AccountFields form={form} setField={setField} role={role} setRole={setRole} showPassword={showPassword} setShowPassword={setShowPassword} passwordScore={passwordScore} /> : step === 2 ? <DetailsFields role={role} form={form} setField={setField} skills={skills} skillInput={skillInput} setSkillInput={setSkillInput} addSkill={addSkill} setSkills={setSkills} /> : <OptionalFields form={form} setField={setField} />}</motion.div></AnimatePresence>
-        {error && <p className="mt-4 rounded-lg bg-red-50 p-3 text-sm font-semibold text-red-700">{error}</p>}
-        {mode === "login" && <button type="button" onClick={async () => { const client = createSupabaseBrowserClient(); if (!client) { setMessage("Demo mode does not need password recovery."); return; } if (!form.email) { setError("Enter your email first."); return; } const result = await client.auth.resetPasswordForEmail(form.email, { redirectTo: `${window.location.origin}/auth` }); setMessage(result.error ? result.error.message : "Password reset email sent."); }} className="mt-4 text-sm font-bold text-authGreen">Forgot password?</button>}
+        {error && resetStep === 0 && <p className="mt-4 rounded-lg bg-red-50 p-3 text-sm font-semibold text-red-700">{error}</p>}
+        {canResend && <button type="button" disabled={resendLoading} onClick={resendConfirmation} className="mt-3 flex w-full items-center justify-center gap-2 rounded-xl border border-authSage bg-authSelected py-3 text-sm font-bold text-authGreen transition hover:border-authGreen disabled:cursor-not-allowed disabled:opacity-60">{resendLoading ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Mail className="h-4 w-4" />} Resend verification code</button>}
+        {mode === "login" && resetStep === 0 && <button type="button" onClick={startReset} className="mt-4 text-sm font-bold text-authGreen">Forgot password?</button>}
         {mode === "signup" && step < 3 ? <button type="button" onClick={nextStep} className="mt-6 w-full rounded-xl bg-authGreen py-4 font-semibold text-white transition hover:bg-authGreenDark active:scale-[.99]">Continue <ArrowRight className="ml-1 inline h-4 w-4" /></button> : <button disabled={loading} className="mt-6 flex w-full items-center justify-center rounded-xl bg-authGreen py-4 font-semibold text-white transition hover:bg-authGreenDark active:scale-[.99] disabled:cursor-not-allowed disabled:bg-authTrack disabled:text-authMuted">{loading ? <LoaderCircle className="h-5 w-5 animate-spin" /> : mode === "login" ? "Log in" : "Create account"}</button>}
         {mode === "signup" && step === 3 && <button type="button" onClick={() => setStep(3)} className="mt-3 w-full py-2 text-sm font-semibold text-authMuted">Skip for now</button>}
       </form>
@@ -77,4 +158,4 @@ function LoginFields({ form, setField, showPassword, setShowPassword }: { form: 
 function DetailsFields({ role, form, setField, skills, skillInput, setSkillInput, addSkill, setSkills }: { role: Role; form: AuthForm; setField: (field: keyof AuthForm, value: string | File | null) => void; skills: string[]; skillInput: string; setSkillInput: (value: string) => void; addSkill: (event?: FormEvent) => void; setSkills: (skills: string[]) => void }) { return role === "Client" ? <><Field label="Company or institute name"><input required value={form.company} onChange={(event) => setField("company", event.target.value)} className={inputClass} /></Field><Field label="Type"><input required value={form.companyType} onChange={(event) => setField("companyType", event.target.value)} className={inputClass} placeholder="Startup, university, NGO..." /></Field><Field label="Short description"><textarea required value={form.description} onChange={(event) => setField("description", event.target.value)} className={`${inputClass} min-h-32 resize-none`} /></Field></> : <><div className="grid gap-4 sm:grid-cols-2"><Field label="Institute"><input required value={form.institute} onChange={(event) => setField("institute", event.target.value)} className={inputClass} /></Field><Field label="Degree / level"><input required value={form.degree} onChange={(event) => setField("degree", event.target.value)} className={inputClass} placeholder="BS Computer Science" /></Field></div><div className="grid gap-4 sm:grid-cols-2"><Field label="Current semester"><input value={form.semester} onChange={(event) => setField("semester", event.target.value)} className={inputClass} /></Field><Field label="City"><input required value={form.city} onChange={(event) => setField("city", event.target.value)} className={inputClass} placeholder="Lahore" /></Field></div><Field label="Skills"><div className="flex gap-2"><input value={skillInput} onChange={(event) => setSkillInput(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); addSkill(); } }} className={inputClass} placeholder="Add a skill" /><button type="button" onClick={() => addSkill()} className="rounded-xl bg-authSelected px-4 text-authGreen"><Plus className="h-5 w-5" /></button></div><div className="mt-2 flex flex-wrap gap-2">{skills.map((skill) => <button type="button" key={skill} onClick={() => setSkills(skills.filter((item) => item !== skill))} className="rounded-full bg-authSelected px-3 py-1 text-xs font-semibold text-authGreen">{skill} <X className="ml-1 inline h-3 w-3" /></button>)}</div></Field><Field label="What work do you want?"><textarea value={form.work} onChange={(event) => setField("work", event.target.value)} className={`${inputClass} min-h-24 resize-none`} placeholder="The kind of projects you want to take on" /></Field></>; }
 function OptionalFields({ form, setField }: { form: AuthForm; setField: (field: keyof AuthForm, value: string | File | null) => void }) { return <><div className="mb-5 rounded-2xl border border-dashed border-authSage bg-authSelected p-5 text-center"><UserRound className="mx-auto h-8 w-8 text-authSage" /><p className="mt-2 text-sm font-semibold text-authPlum">Add a profile photo</p><p className="mt-1 text-xs text-authMuted">Optional. You can add one later.</p><input type="file" accept="image/*" onChange={(event) => setField("photo", event.target.files?.[0] || null)} className="mt-4 block w-full text-xs text-authMuted" /></div><Field label="Short intro"><textarea value={form.intro} onChange={(event) => setField("intro", event.target.value)} className={`${inputClass} min-h-36 resize-none`} placeholder="A few words about what you make and care about" /></Field></>; }
 function validEmail(role: Role, email: string) { return role !== "Student" || !email || /\.(edu\.pk|ac\.pk)$/.test(email.split("@")[1] || ""); }
-function getAuthError(error: string) { if (/invalid login credentials/i.test(error)) return "Wrong password or email."; if (/user not found|email not found/i.test(error)) return "No account was found with this email."; if (/already registered|already exists/i.test(error)) return "An account with this email already exists."; return error; }
+function getAuthError(error: string) { if (/email not confirmed/i.test(error)) return "Your email is not confirmed yet. Please open the confirmation link in your inbox — or resend it with the button below."; if (/invalid login credentials/i.test(error)) return "Wrong password or email."; if (/user not found|email not found/i.test(error)) return "No account was found with this email."; if (/already registered|already exists/i.test(error)) return "An account with this email already exists."; return error; }

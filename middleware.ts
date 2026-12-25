@@ -1,18 +1,48 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { createServerClient } from "@supabase/ssr";
 
-// Protect admin routes at the edge before the page is rendered.
-export async function middleware(request: NextRequest) {
-  if (!request.nextUrl.pathname.startsWith("/admin")) return NextResponse.next();
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-  if (!url || !key) return NextResponse.redirect(new URL("/auth", request.url));
-  let response = NextResponse.next({ request });
-  type CookieToSet = { name: string; value: string; options?: Parameters<typeof response.cookies.set>[2] };
-  const client = createServerClient(url, key, { cookies: { getAll: () => request.cookies.getAll(), setAll: (cookies: CookieToSet[]) => cookies.forEach(({ name, value, options }) => response.cookies.set(name, value, options)) } });
-  const { data: auth } = await client.auth.getUser();
-  if (!auth.user) return NextResponse.redirect(new URL("/auth", request.url));
-  // The admin page performs the final role check on the server.
-  return response;
+// Edge-safe Auth.js gate.
+//
+// Importing `auth` from "@/auth" here would pull Mongoose (via the
+// credentials provider) into the Edge runtime, which cannot run it.
+// So middleware only checks for the presence of the Auth.js session
+// cookie and redirects signed-out visitors to /auth. This is a UX
+// gate, not the security boundary: every protected page and API route
+// must still verify the real session (and role, for /admin) on the
+// server with `auth()` from "@/auth".
+//
+// Auth.js v5 cookie names: "authjs.session-token" on http and
+// "__Secure-authjs.session-token" on https. Large JWTs are chunked
+// into ".0", ".1", ... suffixes, so match by prefix.
+const SESSION_COOKIE_PREFIXES = [
+  "authjs.session-token",
+  "__Secure-authjs.session-token",
+];
+
+export function middleware(request: NextRequest) {
+  const hasSessionCookie = request.cookies
+    .getAll()
+    .some((cookie) =>
+      SESSION_COOKIE_PREFIXES.some(
+        (prefix) =>
+          cookie.name === prefix || cookie.name.startsWith(`${prefix}.`)
+      )
+    );
+
+  if (!hasSessionCookie) {
+    return NextResponse.redirect(new URL("/auth", request.url));
+  }
+  return NextResponse.next();
 }
-export const config = { matcher: ["/admin/:path*"] };
+
+// Only signed-in areas are gated. The landing page, /explore, /auth and
+// /api/auth stay public and never match this middleware.
+export const config = {
+  matcher: [
+    "/admin/:path*",
+    "/feed/:path*",
+    "/messages/:path*",
+    "/network/:path*",
+    "/saved/:path*",
+    "/profile/:path*",
+  ],
+};

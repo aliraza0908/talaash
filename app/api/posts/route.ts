@@ -1,0 +1,113 @@
+import { NextResponse } from "next/server";
+import { connectDb } from "@/lib/server/db";
+import { Post, SavedPost } from "@/lib/server/models";
+import { getAuthUser, readJson, serverError, unauthorized } from "@/lib/server/http";
+import { escapeRegex, isValidId, serializePost } from "@/lib/server/serialize";
+
+const POST_TYPES = ["post", "project", "gig", "request"];
+
+async function savedPostIds(userId: string | null, postIds: string[]) {
+  if (!userId || postIds.length === 0) return new Set<string>();
+  const rows = await SavedPost.find({ userId, postId: { $in: postIds } }).select("postId").lean();
+  return new Set(rows.map((row: { postId: unknown }) => String(row.postId)));
+}
+
+export async function GET(request: Request) {
+  try {
+    const params = new URL(request.url).searchParams;
+    const type = params.get("type");
+    const author = params.get("author");
+    const q = (params.get("q") || "").trim();
+    const mine = params.get("mine") === "1";
+
+    const me = await getAuthUser();
+    if (mine && !me) return unauthorized("Sign in to see your posts.");
+    if (author && !isValidId(author)) {
+      return NextResponse.json({ error: "Invalid author." }, { status: 400 });
+    }
+
+    await connectDb();
+    const query: Record<string, unknown> = {};
+    if (type && POST_TYPES.includes(type)) query.postType = type;
+    if (mine && me) query.authorId = me.id;
+    else if (author) query.authorId = author;
+    if (q) {
+      const pattern = new RegExp(escapeRegex(q), "i");
+      query.$or = [{ title: pattern }, { body: pattern }];
+    }
+
+    const posts = await Post.find(query).sort({ createdAt: -1 }).limit(50)
+      .populate("authorId", "name role avatarUrl verified")
+      .populate("comments.authorId", "name role avatarUrl").lean();
+
+    const saved = await savedPostIds(me?.id || null, posts.map((post: { _id: unknown }) => String(post._id)));
+    return NextResponse.json({
+      posts: posts.map((post: { _id: unknown }) => serializePost(post, saved.has(String(post._id)))),
+    });
+  } catch (error) {
+    return serverError(error, "GET /api/posts");
+  }
+}
+
+export async function POST(request: Request) {
+  try {
+    const me = await getAuthUser();
+    if (!me) return unauthorized("Sign in to publish.");
+    const body = await readJson(request);
+    const postType = POST_TYPES.includes(body.post_type) ? body.post_type : "post";
+    const text = String(body.body || "").trim();
+    const title = String(body.title || "").trim();
+    if (!text) return NextResponse.json({ error: "Write something first." }, { status: 400 });
+    if (postType !== "post" && !title) {
+      return NextResponse.json({ error: "Add a title for this post type." }, { status: 400 });
+    }
+
+    let price: number | undefined;
+    if (body.price !== undefined && body.price !== null && body.price !== "") {
+      price = Number(body.price);
+      if (!Number.isFinite(price) || price < 0) {
+        return NextResponse.json({ error: "Price must be a valid amount." }, { status: 400 });
+      }
+    }
+
+    const media: { url: string; type: string; name?: string }[] = [];
+    if (body.media !== undefined) {
+      if (!Array.isArray(body.media)) {
+        return NextResponse.json({ error: "Media must be a list of files." }, { status: 400 });
+      }
+      for (const item of body.media.slice(0, 10)) {
+        const url = String(item?.url || "").trim();
+        let parsed: URL;
+        try {
+          parsed = new URL(url);
+        } catch {
+          return NextResponse.json({ error: "One of the media links is not valid." }, { status: 400 });
+        }
+        if (parsed.protocol !== "https:") {
+          return NextResponse.json({ error: "Media links must use https." }, { status: 400 });
+        }
+        media.push({
+          url,
+          type: typeof item?.type === "string" && item.type ? item.type : "image",
+          name: typeof item?.name === "string" && item.name ? item.name : undefined,
+        });
+      }
+    }
+
+    await connectDb();
+    const created = await Post.create({
+      authorId: me.id,
+      postType,
+      title: title || undefined,
+      body: text,
+      price,
+      media,
+    });
+    const post = await Post.findById(created._id)
+      .populate("authorId", "name role avatarUrl verified")
+      .populate("comments.authorId", "name role avatarUrl").lean();
+    return NextResponse.json({ post: serializePost(post, false) }, { status: 201 });
+  } catch (error) {
+    return serverError(error, "POST /api/posts");
+  }
+}

@@ -1,18 +1,439 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { Check, LoaderCircle, Search, ShieldCheck, Trash2, Users, X } from "lucide-react";
-import { createSupabaseBrowserClient } from "@/lib/supabase";
+import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
+import {
+  BadgeCheck,
+  Check,
+  LoaderCircle,
+  Search,
+  ShieldAlert,
+  ShieldCheck,
+  Users,
+  X,
+} from "lucide-react";
+
+// Admin dashboard backed by the MongoDB admin API:
+//   GET   /api/admin  -> { stats, users, posts }   (Admin-only)
+//   PATCH /api/admin  -> { user_id, banned?, verified? }
+// 401/403 renders an honest restricted state; every other failure is
+// shown to the admin instead of being swallowed.
 
 type Stats = { users: number; posts: number; gigs: number; messages: number };
-type User = { id: string; name: string; email: string | null; role: string; banned: boolean };
-type AdminTab = "users" | "posts" | "team" | "reports";
 
-export default function AdminDashboard({ stats }: { stats: Stats }) {
-  const client = createSupabaseBrowserClient(); const [tab, setTab] = useState<AdminTab>("users"); const [users, setUsers] = useState<User[]>([]); const [posts, setPosts] = useState<{ id: string; title: string | null; body: string; author_id: string }[]>([]); const [query, setQuery] = useState(""); const [loading, setLoading] = useState(false); const [error, setError] = useState("");
-  useEffect(() => { if (!client || tab === "team" || tab === "reports") return; setLoading(true); const table = tab === "users" ? client.from("profiles").select("id,name,email,role,banned").order("created_at", { ascending: false }) : client.from("posts").select("id,title,body,author_id").order("created_at", { ascending: false }); void table.then(({ data, error: resultError }) => { if (resultError) setError(resultError.message); else if (tab === "users") setUsers((data || []) as User[]); else setPosts((data || []) as { id: string; title: string | null; body: string; author_id: string }[]); setLoading(false); }); }, [client, tab]);
-  async function updateUser(id: string, patch: Partial<User>) { if (!client) return; const result = await client.from("profiles").update(patch).eq("id", id); if (result.error) setError(result.error.message); else setUsers((current) => current.map((user) => user.id === id ? { ...user, ...patch } : user)); }
-  async function deletePost(id: string) { if (!client || !window.confirm("Delete this post?")) return; const result = await client.from("posts").delete().eq("id", id); if (result.error) setError(result.error.message); else setPosts((current) => current.filter((post) => post.id !== id)); }
-  const filtered = users.filter((user) => `${user.name} ${user.email || ""} ${user.role}`.toLowerCase().includes(query.toLowerCase()));
-  return <main className="min-h-screen bg-slate-100 text-slate-900"><header className="border-b border-slate-200 bg-white"><div className="mx-auto flex max-w-7xl items-center justify-between px-5 py-5"><a href="/feed" className="font-display text-2xl font-bold">talaash<span className="text-emerald-600">.</span></a><span className="inline-flex items-center gap-2 text-sm font-bold text-emerald-700"><ShieldCheck className="h-4 w-4" /> Admin</span></div></header><div className="mx-auto max-w-7xl p-5 sm:p-8"><div className="mb-8"><p className="text-xs font-bold uppercase tracking-[.18em] text-emerald-700">Administration</p><h1 className="mt-2 font-display text-4xl font-bold">Talash control room</h1><p className="mt-2 text-sm text-slate-500">Manage members, community content, and moderation.</p></div><div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">{[["Total users", stats.users], ["Posts", stats.posts], ["Gigs", stats.gigs], ["Messages", stats.messages]].map(([label, value]) => <div key={label} className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"><p className="text-sm text-slate-500">{label}</p><strong className="mt-3 block font-display text-3xl">{value}</strong></div>)}</div><div className="mt-8 flex gap-2 overflow-auto rounded-xl border border-slate-200 bg-white p-1 shadow-sm">{([ ["users", "Users"], ["posts", "Posts"], ["team", "Team members"], ["reports", "Reports"] ] as [AdminTab, string][]).map(([value, label]) => <button key={value} onClick={() => setTab(value)} className={`shrink-0 rounded-lg px-4 py-2.5 text-sm font-bold ${tab === value ? "bg-slate-900 text-white" : "text-slate-500 hover:bg-slate-50"}`}>{label}</button>)}</div>{error && <p className="mt-4 rounded-lg bg-red-50 p-3 text-sm font-semibold text-red-700">{error}</p>}{tab === "users" && <section className="mt-5 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm"><div className="border-b border-slate-100 p-4"><div className="relative max-w-md"><Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search users" className="w-full rounded-lg border border-slate-200 py-2.5 pl-9 pr-3 text-sm outline-none focus:border-emerald-600" /></div></div>{loading ? <LoaderCircle className="m-6 h-5 w-5 animate-spin text-emerald-700" /> : filtered.map((user) => <div key={user.id} className="flex flex-wrap items-center gap-3 border-b border-slate-100 p-4 last:border-0"><div className="flex h-9 w-9 items-center justify-center rounded-full bg-emerald-100 font-bold text-emerald-800">{user.name?.slice(0, 1) || <Users className="h-4 w-4" />}</div><div className="min-w-0 flex-1"><p className="truncate text-sm font-bold">{user.name}</p><p className="truncate text-xs text-slate-500">{user.email || "No email"}</p></div><select value={user.role} onChange={(event) => void updateUser(user.id, { role: event.target.value })} className="rounded-lg border border-slate-200 px-2 py-2 text-xs font-bold"><option>Student</option><option>Client</option><option>Professor</option><option>Admin</option></select><button onClick={() => void updateUser(user.id, { banned: !user.banned })} className={`rounded-lg px-3 py-2 text-xs font-bold ${user.banned ? "bg-emerald-100 text-emerald-800" : "bg-rose-100 text-rose-700"}`}>{user.banned ? <><Check className="mr-1 inline h-3 w-3" />Unban</> : <><X className="mr-1 inline h-3 w-3" />Ban</>}</button></div>)}</section>}{tab === "posts" && <section className="mt-5 space-y-3">{loading ? <LoaderCircle className="m-6 h-5 w-5 animate-spin text-emerald-700" /> : posts.map((post) => <article key={post.id} className="flex items-center gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"><div className="min-w-0 flex-1"><h2 className="font-bold">{post.title || "Untitled post"}</h2><p className="mt-1 truncate text-sm text-slate-500">{post.body}</p></div><button onClick={() => void deletePost(post.id)} className="rounded-lg p-2 text-rose-600 hover:bg-rose-50"><Trash2 className="h-4 w-4" /></button></article>)}</section>}{tab === "team" && <section className="mt-5 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm"><h2 className="font-display text-xl font-bold">Team member management</h2><p className="mt-2 text-sm text-slate-500">Use the existing team editor for homepage members and email delivery.</p><a href="/admin/team" className="mt-5 inline-block rounded-lg bg-emerald-700 px-4 py-2 text-sm font-bold text-white">Open Team members</a></section>}{tab === "reports" && <section className="mt-5 rounded-2xl border border-dashed border-slate-300 bg-white p-10 text-center shadow-sm"><h2 className="font-display text-xl font-bold">Reports inbox</h2><p className="mt-2 text-sm text-slate-500">No report workflow is configured yet. This space is ready for moderation reports.</p></section>}</div></main>;
+type AdminUser = {
+  id: string;
+  name: string;
+  email: string | null;
+  role: string;
+  verified: boolean;
+  banned: boolean;
+  email_verified: boolean;
+  created_at: string | null;
+};
+
+// Serialized post shape is owned by the API; read defensively so a
+// field rename there degrades to a missing label, not a crash.
+type AdminPost = {
+  id: string;
+  title?: string | null;
+  body?: string | null;
+  post_type?: string | null;
+  author_id?: string | null;
+  authorId?: string | null;
+  author_name?: string | null;
+  author?: { name?: string | null } | string | null;
+  created_at?: string | null;
+};
+
+type AdminData = { stats: Stats; users: AdminUser[]; posts: AdminPost[] };
+type AdminTab = "users" | "posts" | "team";
+type LoadState = "loading" | "ready" | "restricted" | "error";
+
+export default function AdminDashboard() {
+  const [tab, setTab] = useState<AdminTab>("users");
+  const [data, setData] = useState<AdminData | null>(null);
+  const [state, setState] = useState<LoadState>("loading");
+  const [error, setError] = useState("");
+  const [query, setQuery] = useState("");
+  const [busyUserId, setBusyUserId] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    setState("loading");
+    setError("");
+    try {
+      const response = await fetch("/api/admin", { cache: "no-store" });
+      if (response.status === 401 || response.status === 403) {
+        setState("restricted");
+        return;
+      }
+      const payload = (await response.json().catch(() => null)) as
+        | (AdminData & { error?: string })
+        | null;
+      if (!response.ok || !payload) {
+        setError(
+          payload?.error ||
+            `Admin data could not be loaded (HTTP ${response.status}).`
+        );
+        setState("error");
+        return;
+      }
+      setData({
+        stats: payload.stats,
+        users: payload.users || [],
+        posts: payload.posts || [],
+      });
+      setState("ready");
+    } catch {
+      setError("Admin data could not be loaded. Check your connection and try again.");
+      setState("error");
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  async function updateUser(
+    user: AdminUser,
+    patch: { banned?: boolean; verified?: boolean }
+  ) {
+    setBusyUserId(user.id);
+    setError("");
+    try {
+      const response = await fetch("/api/admin", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ user_id: user.id, ...patch }),
+      });
+      const payload = (await response.json().catch(() => null)) as {
+        error?: string;
+      } | null;
+      if (!response.ok) {
+        setError(
+          payload?.error ||
+            `That change could not be saved (HTTP ${response.status}).`
+        );
+        return;
+      }
+      setData((current) =>
+        current
+          ? {
+              ...current,
+              users: current.users.map((item) =>
+                item.id === user.id ? { ...item, ...patch } : item
+              ),
+            }
+          : current
+      );
+    } catch {
+      setError("That change could not be saved. Check your connection and try again.");
+    } finally {
+      setBusyUserId(null);
+    }
+  }
+
+  if (state === "restricted") {
+    return (
+      <main className="flex min-h-screen items-center justify-center bg-slate-100 p-6">
+        <div className="max-w-md rounded-2xl border border-slate-200 bg-white p-8 text-center shadow-sm">
+          <ShieldAlert className="mx-auto h-12 w-12 text-rose-600" />
+          <h1 className="mt-5 font-display text-3xl font-bold text-slate-900">
+            Access denied
+          </h1>
+          <p className="mt-2 text-sm leading-6 text-slate-500">
+            This dashboard is only available to Talaash administrators. Sign in
+            with an admin account to continue.
+          </p>
+          <div className="mt-6 flex justify-center gap-3">
+            <Link
+              href="/auth"
+              className="rounded-lg bg-emerald-700 px-4 py-2 text-sm font-bold text-white"
+            >
+              Sign in
+            </Link>
+            <Link
+              href="/feed"
+              className="rounded-lg border border-slate-200 px-4 py-2 text-sm font-bold text-slate-700"
+            >
+              Return to feed
+            </Link>
+          </div>
+        </div>
+      </main>
+    );
+  }
+
+  const users = data?.users || [];
+  const posts = data?.posts || [];
+  const filtered = users.filter((user) =>
+    `${user.name} ${user.email || ""} ${user.role}`
+      .toLowerCase()
+      .includes(query.toLowerCase())
+  );
+
+  return (
+    <main className="min-h-screen bg-slate-100 text-slate-900">
+      <header className="border-b border-slate-200 bg-white">
+        <div className="mx-auto flex max-w-7xl items-center justify-between px-5 py-5">
+          <a href="/feed" className="font-display text-2xl font-bold">
+            talaash<span className="text-emerald-600">.</span>
+          </a>
+          <span className="inline-flex items-center gap-2 text-sm font-bold text-emerald-700">
+            <ShieldCheck className="h-4 w-4" /> Admin
+          </span>
+        </div>
+      </header>
+      <div className="mx-auto max-w-7xl p-5 sm:p-8">
+        <div className="mb-8">
+          <p className="text-xs font-bold uppercase tracking-[.18em] text-emerald-700">
+            Administration
+          </p>
+          <h1 className="mt-2 font-display text-4xl font-bold">
+            Talaash control room
+          </h1>
+          <p className="mt-2 text-sm text-slate-500">
+            Manage members, community content, and moderation.
+          </p>
+        </div>
+
+        {state === "loading" && (
+          <p className="flex items-center gap-2 text-sm font-semibold text-slate-500">
+            <LoaderCircle className="h-5 w-5 animate-spin text-emerald-700" />
+            Loading admin data...
+          </p>
+        )}
+
+        {state === "error" && (
+          <div className="rounded-2xl border border-red-200 bg-red-50 p-5">
+            <p className="text-sm font-semibold text-red-700">{error}</p>
+            <button
+              onClick={() => void load()}
+              className="mt-4 rounded-lg bg-red-700 px-4 py-2 text-sm font-bold text-white"
+            >
+              Try again
+            </button>
+          </div>
+        )}
+
+        {state === "ready" && data && (
+          <>
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              {(
+                [
+                  ["Total users", data.stats.users],
+                  ["Posts", data.stats.posts],
+                  ["Gigs", data.stats.gigs],
+                  ["Messages", data.stats.messages],
+                ] as [string, number][]
+              ).map(([label, value]) => (
+                <div
+                  key={label}
+                  className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"
+                >
+                  <p className="text-sm text-slate-500">{label}</p>
+                  <strong className="mt-3 block font-display text-3xl">
+                    {value}
+                  </strong>
+                </div>
+              ))}
+            </div>
+
+            <div className="mt-8 flex gap-2 overflow-auto rounded-xl border border-slate-200 bg-white p-1 shadow-sm">
+              {(
+                [
+                  ["users", "Users"],
+                  ["posts", "Recent posts"],
+                  ["team", "Team members"],
+                ] as [AdminTab, string][]
+              ).map(([value, label]) => (
+                <button
+                  key={value}
+                  onClick={() => setTab(value)}
+                  className={`shrink-0 rounded-lg px-4 py-2.5 text-sm font-bold ${
+                    tab === value
+                      ? "bg-slate-900 text-white"
+                      : "text-slate-500 hover:bg-slate-50"
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+
+            {error && (
+              <p className="mt-4 rounded-lg bg-red-50 p-3 text-sm font-semibold text-red-700">
+                {error}
+              </p>
+            )}
+
+            {tab === "users" && (
+              <section className="mt-5 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+                <div className="border-b border-slate-100 p-4">
+                  <div className="relative max-w-md">
+                    <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                    <input
+                      value={query}
+                      onChange={(event) => setQuery(event.target.value)}
+                      placeholder="Search users"
+                      className="w-full rounded-lg border border-slate-200 py-2.5 pl-9 pr-3 text-sm outline-none focus:border-emerald-600"
+                    />
+                  </div>
+                </div>
+                {filtered.length === 0 ? (
+                  <p className="p-6 text-sm text-slate-500">
+                    {users.length === 0
+                      ? "No users yet."
+                      : "No users match that search."}
+                  </p>
+                ) : (
+                  filtered.map((user) => (
+                    <div
+                      key={user.id}
+                      className="flex flex-wrap items-center gap-3 border-b border-slate-100 p-4 last:border-0"
+                    >
+                      <div className="flex h-9 w-9 items-center justify-center rounded-full bg-emerald-100 font-bold text-emerald-800">
+                        {user.name?.slice(0, 1) || <Users className="h-4 w-4" />}
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <p className="flex items-center gap-1.5 truncate text-sm font-bold">
+                          {user.name}
+                          {user.verified && (
+                            <BadgeCheck
+                              className="h-4 w-4 shrink-0 text-emerald-600"
+                              aria-label="Verified"
+                            />
+                          )}
+                          {user.banned && (
+                            <span className="rounded-full bg-rose-100 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-rose-700">
+                              Banned
+                            </span>
+                          )}
+                        </p>
+                        <p className="truncate text-xs text-slate-500">
+                          {user.email || "No email"} · {user.role}
+                          {user.email_verified
+                            ? " · email verified"
+                            : " · email not verified"}
+                          {user.created_at
+                            ? ` · joined ${formatDate(user.created_at)}`
+                            : ""}
+                        </p>
+                      </div>
+                      <button
+                        disabled={busyUserId === user.id}
+                        onClick={() =>
+                          void updateUser(user, { verified: !user.verified })
+                        }
+                        className={`rounded-lg px-3 py-2 text-xs font-bold disabled:opacity-50 ${
+                          user.verified
+                            ? "bg-slate-100 text-slate-700"
+                            : "bg-emerald-100 text-emerald-800"
+                        }`}
+                      >
+                        <BadgeCheck className="mr-1 inline h-3 w-3" />
+                        {user.verified ? "Remove tick" : "Verify"}
+                      </button>
+                      <button
+                        disabled={busyUserId === user.id}
+                        onClick={() =>
+                          void updateUser(user, { banned: !user.banned })
+                        }
+                        className={`rounded-lg px-3 py-2 text-xs font-bold disabled:opacity-50 ${
+                          user.banned
+                            ? "bg-emerald-100 text-emerald-800"
+                            : "bg-rose-100 text-rose-700"
+                        }`}
+                      >
+                        {user.banned ? (
+                          <>
+                            <Check className="mr-1 inline h-3 w-3" />
+                            Unban
+                          </>
+                        ) : (
+                          <>
+                            <X className="mr-1 inline h-3 w-3" />
+                            Ban
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  ))
+                )}
+              </section>
+            )}
+
+            {tab === "posts" && (
+              <section className="mt-5 space-y-3">
+                {posts.length === 0 ? (
+                  <p className="rounded-2xl border border-slate-200 bg-white p-6 text-sm text-slate-500 shadow-sm">
+                    No posts yet.
+                  </p>
+                ) : (
+                  posts.map((post) => (
+                    <article
+                      key={post.id}
+                      className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"
+                    >
+                      <h2 className="font-bold">
+                        {post.title || "Untitled post"}
+                      </h2>
+                      {post.body && (
+                        <p className="mt-1 line-clamp-2 text-sm text-slate-500">
+                          {post.body}
+                        </p>
+                      )}
+                      <p className="mt-2 text-xs text-slate-400">
+                        {postAuthor(post)}
+                        {post.post_type ? ` · ${post.post_type}` : ""}
+                        {post.created_at
+                          ? ` · ${formatDate(post.created_at)}`
+                          : ""}
+                      </p>
+                    </article>
+                  ))
+                )}
+              </section>
+            )}
+
+            {tab === "team" && (
+              <section className="mt-5 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+                <h2 className="font-display text-xl font-bold">Team members</h2>
+                <p className="mt-2 text-sm text-slate-500">
+                  The homepage team section is managed in code, not in the
+                  database.
+                </p>
+                <a
+                  href="/admin/team"
+                  className="mt-5 inline-block rounded-lg bg-emerald-700 px-4 py-2 text-sm font-bold text-white"
+                >
+                  Open Team members
+                </a>
+              </section>
+            )}
+          </>
+        )}
+      </div>
+    </main>
+  );
+}
+
+function postAuthor(post: AdminPost) {
+  if (post.author_name) return post.author_name;
+  if (typeof post.author === "string" && post.author) return post.author;
+  if (post.author && typeof post.author === "object" && post.author.name) {
+    return post.author.name;
+  }
+  return "Unknown author";
+}
+
+function formatDate(value: string) {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime())
+    ? value
+    : date.toLocaleDateString("en-GB", {
+        day: "numeric",
+        month: "short",
+        year: "numeric",
+      });
 }

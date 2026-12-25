@@ -1,44 +1,134 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { BriefcaseBusiness, FileText, LoaderCircle, MessageCircle, UserPlus, UserRound } from "lucide-react";
-import { createSupabaseBrowserClient } from "@/lib/supabase";
+import { FormEvent, useEffect, useRef, useState } from "react";
+import { BriefcaseBusiness, Camera, FileText, LoaderCircle, MessageCircle, Save, UserPlus } from "lucide-react";
+import { uploadToCloudinary } from "@/lib/cloudinary";
+import type { ProfileRow } from "@/lib/profile";
 import AppShell from "@/components/AppShell";
 
 type Item = { id: string; post_type: string; title: string | null; body: string; price: number | null; created_at: string };
+const inputClass = "w-full rounded-xl border border-[#deddd8] bg-white px-4 py-3 text-sm text-[#29282d] outline-none transition focus:border-[#756548]";
 
 export default function ProfilePage() {
-  const client = createSupabaseBrowserClient();
   const [items, setItems] = useState<Item[]>([]);
-  const [name, setName] = useState("Your profile");
+  const [profile, setProfile] = useState<ProfileRow | null>(null);
   const [profileId, setProfileId] = useState<string | null>(null);
-  const [profileRole, setProfileRole] = useState("Member");
   const [ownUserId, setOwnUserId] = useState<string | null>(null);
   const [connectionStatus, setConnectionStatus] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const isOwn = ownUserId !== null && ownUserId === profileId;
+
   useEffect(() => {
-    if (!client) { setLoading(false); return; }
-    const supabase = client;
     async function load() {
-      const { data: auth } = await supabase.auth.getUser();
-      if (!auth.user) { setLoading(false); return; }
-      const viewedId = new URLSearchParams(window.location.search).get("user") || auth.user.id;
-      setOwnUserId(auth.user.id); setProfileId(viewedId);
-      const [{ data: profile }, { data: posts }, { data: connection }] = await Promise.all([
-        supabase.from("profiles").select("name,role").eq("id", viewedId).maybeSingle(),
-        supabase.from("posts").select("id,post_type,title,body,price,created_at").eq("author_id", viewedId).order("created_at", { ascending: false }),
-        viewedId === auth.user.id ? Promise.resolve({ data: null }) : supabase.from("connections").select("status").or(`and(requester_id.eq.${auth.user.id},receiver_id.eq.${viewedId}),and(requester_id.eq.${viewedId},receiver_id.eq.${auth.user.id})`).maybeSingle()
-      ]);
-      if (profile?.name) setName(profile.name);
-      if (profile?.role) setProfileRole(profile.role);
-      if (connection?.status) setConnectionStatus(connection.status);
-      setItems((posts || []) as Item[]); setLoading(false);
+      const viewedId = new URLSearchParams(window.location.search).get("user");
+      const meResponse = await fetch("/api/profile");
+      if (!meResponse.ok) { setLoading(false); return; }
+      const me = (await meResponse.json()).profile as ProfileRow;
+      setOwnUserId(me.id);
+      const targetId = viewedId || me.id;
+      setProfileId(targetId);
+      if (targetId === me.id) setProfile(me);
+      else {
+        const response = await fetch(`/api/profile?user=${targetId}`);
+        const payload = await response.json().catch(() => ({}));
+        if (response.ok) setProfile(payload.profile as ProfileRow);
+        else setError(payload.error || "Profile could not be loaded.");
+      }
+      const postsResponse = await fetch(`/api/posts?author=${targetId}`);
+      const postsPayload = await postsResponse.json().catch(() => ({}));
+      if (postsResponse.ok) setItems((postsPayload.posts || []).map((post: Record<string, unknown>) => ({ id: String(post._id), post_type: String(post.postType), title: (post.title as string) || null, body: String(post.body || ""), price: (post.price as number) ?? null, created_at: String(post.createdAt) })));
+      else setError(postsPayload.error || "Posts could not be loaded.");
+      setLoading(false);
     }
     void load();
   }, []);
-  if (!client) return <State text="Connect Supabase to load your profile." />;
+
   if (loading) return <State text="Loading your profile..." />;
-  async function connect() { if (!client || !ownUserId || !profileId || ownUserId === profileId) return; const result = await client.from("connections").insert({ requester_id: ownUserId, receiver_id: profileId }); if (!result.error) setConnectionStatus("pending"); }
-  return <AppShell active="Profile"><main className="min-h-screen px-5 py-10 pb-28 text-[#29282d] sm:px-8"><div className="mx-auto max-w-3xl"><section className="rounded-2xl bg-[#302b36] p-7 text-white shadow-sm"><div className="flex items-start justify-between gap-4"><div><UserRound className="h-8 w-8 text-[#d6cba3]" /><h1 className="mt-5 text-4xl font-normal">{name}</h1><p className="mt-2 text-sm text-[#c5bfca]">{profileRole} · Shared work, projects, gigs, and requests.</p></div>{ownUserId !== profileId && <div className="flex shrink-0 gap-2"><button onClick={() => void connect()} disabled={connectionStatus !== null} className="rounded-lg bg-[#d6cba3] px-3 py-2 text-xs font-bold text-[#302b36] disabled:opacity-60"><UserPlus className="mr-1 inline h-3.5 w-3.5" />{connectionStatus || "Connect"}</button><a href={`/messages?user=${profileId}`} className="rounded-lg bg-white/10 px-3 py-2 text-xs font-bold text-white"><MessageCircle className="mr-1 inline h-3.5 w-3.5" />Message</a></div>}</div></section><div className="mt-6 space-y-3">{items.length === 0 ? <div className="rounded-2xl border border-[#deddd8] bg-white p-10 text-center"><p className="text-xl">{ownUserId === profileId ? "Your work will appear here." : "This profile has no shared work yet."}</p><a href="/feed" className="mt-4 inline-block rounded-lg bg-[#756548] px-4 py-2 text-sm font-bold text-white">Back to feed</a></div> : items.map((item) => <article key={item.id} className="rounded-2xl border border-[#deddd8] bg-white p-5 shadow-sm"><div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wide text-[#756548]">{item.post_type === "gig" ? <BriefcaseBusiness className="h-4 w-4" /> : <FileText className="h-4 w-4" />}{item.post_type}</div>{item.title && <h2 className="mt-3 text-xl font-bold">{item.title}</h2>}<p className="mt-2 whitespace-pre-wrap text-sm leading-6 text-[#77747b]">{item.body}</p>{item.price !== null && <strong className="mt-4 block text-[#756548]">${item.price}</strong>}<p className="mt-4 text-xs text-[#9b989e]">{new Date(item.created_at).toLocaleDateString()}</p></article>)}</div></div></main></AppShell>;
+  if (!ownUserId) return <State text="Sign in to see your profile." />;
+
+  async function connect() {
+    if (!ownUserId || !profileId || ownUserId === profileId) return;
+    const response = await fetch("/api/connections", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ receiver_id: profileId }) });
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok) setError(payload.error || "Connection request failed.");
+    else setConnectionStatus("pending");
+  }
+
+  async function saveProfile(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!ownUserId || !profile) return;
+    const data = new FormData(event.currentTarget);
+    const patch = {
+      name: String(data.get("name") || "").trim(),
+      institute: String(data.get("institute") || "").trim() || null,
+      degree: String(data.get("degree") || "").trim() || null,
+      semester: String(data.get("semester") || "").trim() || null,
+      city: String(data.get("city") || "").trim() || null,
+      skills: String(data.get("skills") || "").split(",").map((skill) => skill.trim()).filter(Boolean),
+      bio: String(data.get("bio") || "").trim() || null,
+      work_wanted: String(data.get("work_wanted") || "").trim() || null,
+    };
+    if (!patch.name) { setError("Your name cannot be empty."); return; }
+    setSaving(true); setError(""); setNotice("");
+    const response = await fetch("/api/profile", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(patch) });
+    const payload = await response.json().catch(() => ({}));
+    setSaving(false);
+    if (!response.ok) setError(`Profile could not be saved: ${payload.error || "unknown error"}`);
+    else { setProfile(payload.profile as ProfileRow); setNotice("Profile saved."); }
+  }
+
+  async function uploadAvatar(file: File) {
+    if (!ownUserId) return;
+    if (!file.type.startsWith("image/")) { setError("Please choose an image file for your profile picture."); return; }
+    if (file.size > 5 * 1024 * 1024) { setError("Profile picture must be 5 MB or smaller."); return; }
+    setUploading(true); setError(""); setNotice("");
+    try {
+      const photo = await uploadToCloudinary(file);
+      const response = await fetch("/api/profile", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ avatar_url: photo }) });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) setError(`Picture uploaded but could not be saved to your profile: ${payload.error || "unknown error"}`);
+      else { setProfile(payload.profile as ProfileRow); setNotice("Profile picture updated."); }
+    } catch (uploadError) {
+      setError(`Profile picture upload failed: ${uploadError instanceof Error ? uploadError.message : "unknown error"}`);
+    } finally { setUploading(false); }
+  }
+
+  return <AppShell active="Profile"><main className="min-h-screen px-5 py-10 pb-28 text-[#29282d] sm:px-8"><div className="mx-auto max-w-3xl">
+    <section className="rounded-2xl bg-[#302b36] p-7 text-white shadow-sm"><div className="flex items-start justify-between gap-4"><div className="flex items-center gap-5">
+      <div className="relative shrink-0">
+        <div className="flex h-24 w-24 items-center justify-center overflow-hidden rounded-2xl bg-[#4b4054] text-3xl font-bold text-[#d6cba3]">{profile?.avatar_url ? <img src={profile.avatar_url} alt="Profile picture" className="h-full w-full object-cover" /> : profile?.name?.slice(0, 1) || "?"}</div>
+        {isOwn && <button type="button" aria-label="Change profile picture" disabled={uploading} onClick={() => fileRef.current?.click()} className="absolute -bottom-2 -right-2 flex h-9 w-9 items-center justify-center rounded-full bg-[#d6cba3] text-[#302b36] shadow transition hover:scale-105 disabled:opacity-60">{uploading ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Camera className="h-4 w-4" />}</button>}
+        <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={(event) => { const file = event.target.files?.[0]; if (file) void uploadAvatar(file); event.target.value = ""; }} />
+      </div>
+      <div><h1 className="text-4xl font-normal">{profile?.name || "Your profile"}</h1><p className="mt-2 text-sm text-[#c5bfca]">{profile?.role || "Member"}{profile?.institute ? ` · ${profile.institute}` : ""}{profile?.city ? ` · ${profile.city}` : ""}</p>{profile?.bio && <p className="mt-3 max-w-md text-sm leading-6 text-[#e6e0ea]">{profile.bio}</p>}{profile?.skills && profile.skills.length > 0 && <div className="mt-3 flex flex-wrap gap-2">{profile.skills.map((skill) => <span key={skill} className="rounded-full bg-white/10 px-3 py-1 text-xs font-semibold">{skill}</span>)}</div>}</div>
+    </div>{!isOwn && profileId && <div className="flex shrink-0 gap-2"><button onClick={() => void connect()} disabled={connectionStatus !== null} className="rounded-lg bg-[#d6cba3] px-3 py-2 text-xs font-bold text-[#302b36] disabled:opacity-60"><UserPlus className="mr-1 inline h-3.5 w-3.5" />{connectionStatus || "Connect"}</button><a href={`/messages?user=${profileId}`} className="rounded-lg bg-white/10 px-3 py-2 text-xs font-bold text-white"><MessageCircle className="mr-1 inline h-3.5 w-3.5" />Message</a></div>}</div></section>
+
+    {error && <p className="mt-5 rounded-xl border border-red-200 bg-red-50 p-4 text-sm font-semibold text-red-700">{error}</p>}
+    {notice && <p className="mt-5 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm font-semibold text-emerald-800">{notice}</p>}
+
+    {isOwn && profile && <form onSubmit={saveProfile} className="mt-6 rounded-2xl border border-[#deddd8] bg-white p-6 shadow-sm">
+      <h2 className="font-display text-xl font-bold">Edit your profile</h2>
+      <p className="mt-1 text-sm text-[#77747b]">This is what people see when they find you on Talaash.</p>
+      <div className="mt-5 grid gap-4 sm:grid-cols-2">
+        <label className="block text-sm font-semibold">Full name<input name="name" required defaultValue={profile.name} className={`${inputClass} mt-1`} /></label>
+        <label className="block text-sm font-semibold">Institute<input name="institute" defaultValue={profile.institute || ""} placeholder="COMSATS University" className={`${inputClass} mt-1`} /></label>
+        <label className="block text-sm font-semibold">Degree / level<input name="degree" defaultValue={profile.degree || ""} placeholder="BS Computer Science" className={`${inputClass} mt-1`} /></label>
+        <label className="block text-sm font-semibold">Current semester<input name="semester" defaultValue={profile.semester || ""} placeholder="5th" className={`${inputClass} mt-1`} /></label>
+        <label className="block text-sm font-semibold">City<input name="city" defaultValue={profile.city || ""} placeholder="Sahiwal" className={`${inputClass} mt-1`} /></label>
+        <label className="block text-sm font-semibold">Skills (comma separated)<input name="skills" defaultValue={(profile.skills || []).join(", ")} placeholder="React, Python, UI design" className={`${inputClass} mt-1`} /></label>
+      </div>
+      <label className="mt-4 block text-sm font-semibold">Short intro<textarea name="bio" defaultValue={profile.bio || ""} placeholder="A few words about what you make and care about" className={`${inputClass} mt-1 min-h-24 resize-none`} /></label>
+      <label className="mt-4 block text-sm font-semibold">What work do you want?<textarea name="work_wanted" defaultValue={profile.work_wanted || ""} placeholder="The kind of projects you want to take on" className={`${inputClass} mt-1 min-h-20 resize-none`} /></label>
+      <button disabled={saving} className="mt-5 flex items-center gap-2 rounded-xl bg-[#756548] px-5 py-3 text-sm font-bold text-white transition hover:bg-[#5f5238] disabled:opacity-60">{saving ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />} Save profile</button>
+    </form>}
+
+    <h2 className="mt-8 font-display text-xl font-bold">{isOwn ? "Your posts, gigs and requests" : "Shared work"}</h2>
+    <div className="mt-4 space-y-3">{items.length === 0 ? <div className="rounded-2xl border border-[#deddd8] bg-white p-10 text-center"><p className="text-xl">{isOwn ? "Your work will appear here." : "This profile has no shared work yet."}</p><a href="/feed" className="mt-4 inline-block rounded-lg bg-[#756548] px-4 py-2 text-sm font-bold text-white">Back to feed</a></div> : items.map((item) => <article key={item.id} className="rounded-2xl border border-[#deddd8] bg-white p-5 shadow-sm"><div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wide text-[#756548]">{item.post_type === "gig" ? <BriefcaseBusiness className="h-4 w-4" /> : <FileText className="h-4 w-4" />}{item.post_type}</div>{item.title && <h3 className="mt-3 text-xl font-bold">{item.title}</h3>}<p className="mt-2 whitespace-pre-wrap text-sm leading-6 text-[#77747b]">{item.body}</p>{item.price !== null && <strong className="mt-4 block text-[#756548]">${item.price}</strong>}<p className="mt-4 text-xs text-[#9b989e]">{new Date(item.created_at).toLocaleDateString()}</p></article>)}</div>
+  </div></main></AppShell>;
 }
 function State({ text }: { text: string }) { return <main className="flex min-h-screen items-center justify-center bg-slate-100 p-6"><div className="text-center text-sm font-semibold text-slate-500"><LoaderCircle className="mx-auto mb-4 h-6 w-6 animate-spin text-emerald-700" />{text}</div></main>; }

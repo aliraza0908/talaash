@@ -1,0 +1,233 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import Link from "next/link";
+import {
+  ApiError,
+  fetchPosts,
+  toggleSavedApi,
+  type ApiPost,
+} from "@/lib/gigs";
+import { fetchOwnProfile } from "@/lib/profile";
+import styles from "@/components/gigs/gigs.module.css";
+
+export default function ExplorePage() {
+  const [items, setItems] = useState<ApiPost[]>([]);
+  const [signedOut, setSignedOut] = useState(false);
+  const [mineOnly, setMineOnly] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [search, setSearch] = useState("");
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [savingId, setSavingId] = useState<string | null>(null);
+  const mineRef = useRef(false);
+  const firstLoad = useRef(true);
+
+  const load = useCallback(async (term: string) => {
+    setLoading(true);
+    try {
+      const posts = await fetchPosts({
+        type: "gig",
+        q: term.trim() || undefined,
+        mine: mineRef.current || undefined,
+      });
+      setItems(posts);
+      setError("");
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401 && mineRef.current) {
+        setSignedOut(true);
+        setItems([]);
+        setError("");
+      } else {
+        setError(
+          `Gigs could not be loaded. ${err instanceof Error ? err.message : "Please try again."}`
+        );
+      }
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const mine = params.get("mine") === "1";
+    const initialQ = params.get("q") || "";
+    mineRef.current = mine;
+    setMineOnly(mine);
+    setSearch(initialQ);
+    void fetchOwnProfile().then((result) => setSignedOut(result.signedOut));
+    void load(initialQ);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Debounced server search (GET /api/posts?type=gig&q=).
+  useEffect(() => {
+    if (firstLoad.current) {
+      firstLoad.current = false;
+      return;
+    }
+    const timer = window.setTimeout(() => void load(search), 400);
+    return () => window.clearTimeout(timer);
+  }, [search, load]);
+
+  const savedCount = items.filter((gig) => gig.saved).length;
+
+  async function toggleSaved(gig: ApiPost) {
+    if (signedOut) {
+      setError("Sign in to save gigs.");
+      return;
+    }
+    if (savingId) return;
+    setSavingId(gig.id);
+    try {
+      await toggleSavedApi(gig.id, gig.saved);
+      setItems((current) =>
+        current.map((item) => (item.id === gig.id ? { ...item, saved: !item.saved } : item))
+      );
+      setNotice(gig.saved ? "Removed from saved gigs." : "Gig saved.");
+      setError("");
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        setSignedOut(true);
+        setError("Sign in to save gigs.");
+      } else {
+        setError(`Save failed. ${err instanceof Error ? err.message : "Please try again."}`);
+      }
+    } finally {
+      setSavingId(null);
+    }
+  }
+
+  return (
+    <div className={styles.wrap}>
+      <header className={styles.nav}>
+        <Link className={styles.brand} href="/feed">
+          Tala<span>ash</span>
+        </Link>
+        <nav className={styles.links}>
+          <Link className={styles.link} href="/feed">
+            Feed
+          </Link>
+          <Link className={`${styles.link} ${styles.linkActive}`} href="/explore">
+            Explore Gigs
+          </Link>
+          <Link className={styles.link} href="/saved">
+            Saved{savedCount > 0 ? ` (${savedCount})` : ""}
+          </Link>
+        </nav>
+      </header>
+      <div className={styles.head}>
+        <div>
+          <h1>{mineOnly ? "My Gigs" : "Explore Gigs"}</h1>
+          <p className={styles.sub}>
+            {mineOnly
+              ? "Gigs you have posted on Talaash."
+              : "Real services posted by students and fresh graduates on Talaash."}
+          </p>
+          {mineOnly && (
+            <p className={styles.sub}>
+              <Link href="/explore">Back to all gigs</Link>
+            </p>
+          )}
+        </div>
+      </div>
+      <div className={styles.controls}>
+        <div className={styles.searchRow}>
+          <input
+            type="text"
+            className={styles.search}
+            placeholder="Search gigs by title or seller..."
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
+        </div>
+      </div>
+      {signedOut && mineOnly && (
+        <p className={styles.empty}>
+          Sign in to see your gigs. <Link href="/auth">Sign in</Link>
+        </p>
+      )}
+      {error && (
+        <p className={styles.empty} style={{ color: "#b91c1c" }}>
+          {error} {signedOut && <Link href="/auth">Sign in</Link>}
+        </p>
+      )}
+      {notice && !error && <p className={styles.count}>{notice}</p>}
+      {loading ? (
+        <p className={styles.loading}>Loading gigs...</p>
+      ) : items.length === 0 ? (
+        <p className={styles.empty}>
+          {search.trim()
+            ? "No gigs match your search."
+            : mineOnly
+              ? "You have not posted a gig yet. Create one from your feed."
+              : "No gigs have been posted yet. Create the first one from your feed."}{" "}
+          <Link href="/feed">Go to feed</Link>
+        </p>
+      ) : (
+        <>
+          <p className={styles.count}>
+            Showing {items.length} gig{items.length === 1 ? "" : "s"}
+            {search.trim() ? ` for "${search.trim()}"` : ""}
+          </p>
+          <div className={styles.grid}>
+            {items.map((gig) => {
+              const author = gig.author;
+              const image = gig.media.find((media) => media.type === "image")?.url;
+              return (
+                <article key={gig.id} className={`${styles.card}${gig.saved ? ` ${styles.cardSaved}` : ""}`}>
+                  {image && (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img className={styles.cardImg} src={image} alt={gig.title || "Gig"} loading="lazy" />
+                  )}
+                  <div className={styles.cardBody}>
+                    <div className={styles.cardTop}>
+                      <span className={styles.chip}>Gig</span>
+                    </div>
+                    <h3 className={styles.cardTitle}>{gig.title || "Untitled gig"}</h3>
+                    <p className={styles.creator}>
+                      <span className={styles.avatar}>
+                        {author.avatar_url ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img src={author.avatar_url} alt="" style={{ width: "100%", height: "100%", objectFit: "cover", borderRadius: "inherit" }} />
+                        ) : (
+                          author.name.slice(0, 1) || "?"
+                        )}
+                      </span>{" "}
+                      {author.name || "Talaash member"}
+                      {author.verified ? " ✓" : ""}
+                    </p>
+                    <div className={styles.priceRow}>
+                      <span className={styles.price}>
+                        {gig.price !== null ? (
+                          <>
+                            Starting at <strong>${gig.price}</strong>
+                          </>
+                        ) : (
+                          "Price on request"
+                        )}
+                      </span>
+                    </div>
+                    <div className={styles.actions}>
+                      <Link className={`${styles.btn} ${styles.btnGhost}`} href={`/explore/${gig.id}`}>
+                        View Details
+                      </Link>
+                      <button
+                        type="button"
+                        disabled={savingId === gig.id}
+                        className={`${styles.btn}${gig.saved ? ` ${styles.btnSaved}` : ""}`}
+                        onClick={() => void toggleSaved(gig)}
+                      >
+                        {savingId === gig.id ? "Saving..." : gig.saved ? "★ Saved" : "☆ Save Gig"}
+                      </button>
+                    </div>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}

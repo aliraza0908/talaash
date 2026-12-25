@@ -1,146 +1,1134 @@
 "use client";
 
 import * as React from "react";
-import { ChangeEvent, FormEvent, useEffect, useRef, useState } from "react";
+import { ChangeEvent, FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import { Bookmark, Check, ChevronDown, FileImage, Heart, Home, ImagePlus, Link2, LoaderCircle, MessageCircle, MoreHorizontal, Network, Plus, Search, Send, Share2, Sparkles, Trash2, Upload, UserRound, Video, X } from "lucide-react";
-import { createSupabaseBrowserClient } from "@/lib/supabase";
-import type { RealtimeChannel } from "@supabase/supabase-js";
+import {
+  Bookmark,
+  Check,
+  FileImage,
+  Heart,
+  Home,
+  ImagePlus,
+  Link2,
+  LoaderCircle,
+  MessageCircle,
+  MoreHorizontal,
+  Network,
+  Plus,
+  Search,
+  Send,
+  Share2,
+  Sparkles,
+  Trash2,
+  Upload,
+  UserRound,
+  Video,
+  X,
+} from "lucide-react";
 import NotificationBell from "@/components/NotificationBell";
 import AccountMenu from "@/components/AccountMenu";
+import { fetchOwnProfile, type ProfileRow } from "@/lib/profile";
+import { uploadToCloudinary } from "@/lib/cloudinary";
+import {
+  ApiError,
+  apiFetch,
+  fetchPosts,
+  normalizeComment,
+  normalizePerson,
+  normalizePost,
+  timeAgo,
+  toggleSavedApi,
+  type ApiPost,
+  type Author,
+  type MediaItem,
+  type Person,
+  type PostType,
+} from "@/lib/gigs";
 
-type SupabaseError = { message: string; details?: string | null; code?: string | null; hint?: string | null };
-type PostType = "post" | "project" | "gig" | "request";
-type MediaItem = { url: string; type: "image" | "video"; name: string };
-type Author = { id: string; name: string; role: string; avatar_url: string | null; verified?: boolean };
-type Post = { id: string; author_id: string; post_type: PostType; title: string | null; body: string; price: number | null; media: MediaItem[]; created_at: string; profiles: Author | Author[] | null; likes: { user_id: string }[]; comments: CommentItem[] };
-type CommentItem = { id: string; body: string; created_at: string; profiles: Author | Author[] | null };
-const filters: { label: string; value: "all" | PostType }[] = [{ label: "All", value: "all" }, { label: "Projects", value: "project" }, { label: "Gigs", value: "gig" }, { label: "Requests", value: "request" }];
-const typeLabels: Record<PostType, string> = { post: "Post", project: "Project", gig: "Gig", request: "Client request" };
-const typeStyles: Record<PostType, string> = { post: "border-slate-200", project: "border-primary/30 bg-primarySoft/30", gig: "border-amber-300 bg-amber-50/30", request: "border-blue-300 bg-blue-50/30" };
-const postSelect = "id,author_id,post_type,title,body,price,media,created_at,profiles!posts_author_id_fkey(id,name,role,avatar_url),likes(user_id),comments(id,body,created_at,profiles!comments_author_id_fkey(id,name,role,avatar_url))";
-function logSupabaseError(context: string, error: SupabaseError) { console.error(context, { message: error.message, details: error.details, code: error.code, hint: error.hint }); }
+type Post = ApiPost;
+const filters: { label: string; value: "all" | PostType }[] = [
+  { label: "All", value: "all" },
+  { label: "Projects", value: "project" },
+  { label: "Gigs", value: "gig" },
+  { label: "Requests", value: "request" },
+];
+const typeLabels: Record<PostType, string> = {
+  post: "Post",
+  project: "Project",
+  gig: "Gig",
+  request: "Client request",
+};
+const typeStyles: Record<PostType, string> = {
+  post: "border-slate-200",
+  project: "border-primary/30 bg-primarySoft/30",
+  gig: "border-amber-300 bg-amber-50/30",
+  request: "border-blue-300 bg-blue-50/30",
+};
+
+function errorMessage(err: unknown, fallback: string): string {
+  return err instanceof Error && err.message ? err.message : fallback;
+}
 
 export default function RealFeed() {
-  const client = createSupabaseBrowserClient();
   const [posts, setPosts] = useState<Post[]>([]);
   const [filter, setFilter] = useState<"all" | PostType>("all");
-  const [profile, setProfile] = useState<Author | null>(null);
-  const [sessionUser, setSessionUser] = useState<string | null>(null);
+  const [profile, setProfile] = useState<ProfileRow | null>(null);
+  const [signedOut, setSignedOut] = useState(false);
+  const [authChecked, setAuthChecked] = useState(false);
+  const [mineOnly, setMineOnly] = useState(false);
   const [loading, setLoading] = useState(true);
-  const [loadingMore, setLoadingMore] = useState(false);
-  const [hasMore, setHasMore] = useState(true);
-  const [page, setPage] = useState(0);
   const [composerOpen, setComposerOpen] = useState(false);
+  const [composerType, setComposerType] = useState<PostType>("post");
+  const [notice, setNotice] = useState("");
+  const [search, setSearch] = useState("");
+  const [searchPeople, setSearchPeople] = useState<Person[]>([]);
+  const [searchPosts, setSearchPosts] = useState<Post[]>([]);
+  const [searching, setSearching] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
   const [error, setError] = useState("");
-  const sentinel = useRef<HTMLDivElement>(null);
-  const channelRef = useRef<RealtimeChannel | null>(null);
+  const composerOpenRef = useRef(false);
+  composerOpenRef.current = composerOpen;
+  const mineRef = useRef(false);
+
+  const loadPosts = useCallback(async (quiet = false) => {
+    if (!quiet) setLoading(true);
+    try {
+      const next = await fetchPosts(mineRef.current ? { mine: true } : {});
+      setPosts(next);
+      if (!quiet) setError("");
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401 && mineRef.current) {
+        setSignedOut(true);
+        setPosts([]);
+        setError("");
+      } else if (!quiet) {
+        setError(`We could not load the feed. ${errorMessage(err, "Please try again.")}`);
+      }
+    } finally {
+      if (!quiet) setLoading(false);
+    }
+  }, []);
 
   useEffect(() => {
-    if (!client) { setLoading(false); return; }
-    const supabase = client;
     let cancelled = false;
+    const mine = new URLSearchParams(window.location.search).get("mine") === "1";
+    mineRef.current = mine;
+    setMineOnly(mine);
     async function load() {
-      const { data: auth } = await supabase.auth.getUser();
+      const result = await fetchOwnProfile();
       if (cancelled) return;
-      setSessionUser(auth.user?.id || null);
-      if (auth.user) {
-        const { data, error: profileError } = await supabase.from("profiles").select("id,name,role,avatar_url").eq("id", auth.user.id).maybeSingle();
-        if (profileError) logSupabaseError("Feed profile query failed", profileError);
-        if (cancelled) return;
-        if (data) setProfile(data as Author);
-      }
-      await loadPosts(0, true);
+      setProfile(result.profile);
+      setSignedOut(result.signedOut);
+      setAuthChecked(true);
+      if (result.error) setError(`Your profile could not be loaded: ${result.error}`);
+      await loadPosts();
       if (cancelled) return;
-      try {
-        const channel = supabase.channel(`public-feed-${Date.now()}-${Math.random().toString(36).slice(2)}`);
-        channel
-          .on("postgres_changes", { event: "*", schema: "public", table: "posts" }, () => void loadPosts(0, true))
-          .on("postgres_changes", { event: "*", schema: "public", table: "likes" }, () => void loadPosts(0, true))
-          .on("postgres_changes", { event: "*", schema: "public", table: "comments" }, () => void loadPosts(0, true));
-        channelRef.current = channel;
-        channel.subscribe((status) => {
-          if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") console.error("Feed realtime setup failed", { status });
-        });
-      } catch (realtimeError) {
-        console.error("Feed realtime setup failed", realtimeError);
+      // Deep link: /feed#post-<id> from share / saved.
+      const hash = window.location.hash;
+      if (hash.startsWith("#post-")) {
+        window.setTimeout(() => {
+          document.getElementById(hash.slice(1))?.scrollIntoView({ behavior: "smooth", block: "center" });
+        }, 300);
       }
     }
     void load();
+    const timer = window.setInterval(() => {
+      // Polling refresh, but never while the composer is open / being typed in.
+      if (!composerOpenRef.current && !document.hidden) void loadPosts(true);
+    }, 30000);
     return () => {
       cancelled = true;
-      const channel = channelRef.current;
-      channelRef.current = null;
-      if (channel) void supabase.removeChannel(channel);
+      window.clearInterval(timer);
     };
-  // The feed subscription intentionally refreshes the first page when a post changes.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  async function loadPosts(nextPage: number, replace = false) {
-    if (!client) return;
-    if (nextPage > 0) setLoadingMore(true); else setLoading(true);
-    const from = nextPage * 10;
-    const { data, error: queryError } = await client.from("posts").select(postSelect).order("created_at", { ascending: false }).range(from, from + 9);
-    if (queryError) {
-      logSupabaseError("Feed query failed", queryError);
-      setError(queryError.code === "42703"
-        ? "The feed database is missing a required column. Run supabase/feed-fix.sql in the Supabase SQL Editor, then reload this page."
-        : `We could not load the feed (${queryError.code || "unknown error"}). Check the Supabase SQL setup and try again.`);
-    }
-    const next = (data || []) as unknown as Post[];
-    setPosts((current) => replace ? next : [...current, ...next]);
-    setPage(nextPage); setHasMore(next.length === 10); setLoading(false); setLoadingMore(false);
-  }
-
-  useEffect(() => {
-    if (!sentinel.current || !hasMore || loading || loadingMore) return;
-    const observer = new IntersectionObserver((entries) => { if (entries[0]?.isIntersecting) void loadPosts(page + 1); }, { rootMargin: "500px" });
-    observer.observe(sentinel.current);
-    return () => observer.disconnect();
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [page, hasMore, loading, loadingMore]);
+  }, [loadPosts]);
 
   const visiblePosts = filter === "all" ? posts : posts.filter((post) => post.post_type === filter);
-  function updatePost(next: Post) { setPosts((current) => current.map((post) => post.id === next.id ? next : post)); }
-  function removePost(id: string) { setPosts((current) => current.filter((post) => post.id !== id)); }
+  const userId = profile?.id || null;
 
-  return <main className="min-h-screen bg-[#f7f7f2] pb-24 text-[#29282d] lg:pb-8"><header className="sticky top-0 z-30 border-b border-[#e6e5df] bg-[#f7f7f2] shadow-[0_2px_14px_rgba(45,42,50,.06)]"><div className="mx-auto flex h-[72px] max-w-[1440px] items-center gap-5 px-4 sm:px-6"><a href="/" className="shrink-0 font-display text-2xl font-bold tracking-tight text-[#29282d]">talaash<span className="text-[#756548]">.</span></a><div className="relative hidden max-w-xl flex-1 md:block"><Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#8d8a91]" /><input aria-label="Search" placeholder="Search people, institutes, services..." className="h-10 w-full rounded-xl border border-[#e1e0e5] bg-[#f0f0f5] pl-10 pr-4 text-sm outline-none transition focus:border-[#756548] focus:bg-white" /></div><nav className="ml-auto hidden items-center gap-1 lg:flex"><HeaderLink href="/feed" icon={<Home />} label="Home" active /><HeaderLink href="/dashboard" icon={<Sparkles />} label="Gigs" /><HeaderLink href="/network" icon={<Network />} label="Network" /><HeaderLink href="/messages" icon={<MessageCircle />} label="Messages" /><div className="flex flex-col items-center"><NotificationBell /><span className="-mt-1 text-[10px] font-semibold text-[#77747b]">Notifications</span></div></nav><div className="flex items-center gap-2"><AccountMenu isAdmin={profile?.role?.toLowerCase() === "admin"} name={profile?.name} /><div className="lg:hidden"><NotificationBell /></div></div></div></header><div className="mx-auto grid max-w-[1440px] gap-6 px-4 py-6 sm:px-6 lg:grid-cols-[280px_minmax(0,1fr)_300px] lg:py-8">
-    <aside className="hidden lg:block"><div className="sticky top-24 space-y-4"><ProfileCard profile={profile} sessionUser={sessionUser} /><div className="rounded-2xl border border-slate-200 bg-white p-4 text-sm shadow-sm"><p className="font-bold text-slate-900">Shortcuts</p><a href="#saved" className="mt-4 flex items-center gap-3 text-slate-500 transition hover:text-primary"><Bookmark className="h-4 w-4" />Saved</a><a href="#gigs" className="mt-3 flex items-center gap-3 text-slate-500 transition hover:text-primary"><Sparkles className="h-4 w-4" />My gigs</a><a href="#posts" className="mt-3 flex items-center gap-3 text-slate-500 transition hover:text-primary"><FileImage className="h-4 w-4" />My posts</a></div></div></aside>
-    <section className="min-w-0"><div className="mb-5 overflow-hidden rounded-2xl bg-[#302b36] p-7 text-white shadow-sm sm:p-9"><p className="text-[10px] uppercase tracking-[.22em] text-[#c5b9c9]">A new day. New possibilities.</p><h2 className="mt-5 max-w-lg text-3xl font-normal leading-tight sm:text-4xl">Your next opportunity<br /><em className="font-serif text-[#d6cba3]">starts right here.</em></h2><p className="mt-4 max-w-md text-sm leading-6 text-[#c5bfca]">Your skills could bring someone&apos;s next idea to life.</p></div><div className="mb-5 flex items-center justify-between gap-3"><div><p className="text-xs font-bold uppercase tracking-[.18em] text-primary">Your community</p><h1 className="mt-1 font-display text-3xl font-bold tracking-tight text-slate-900">Your feed</h1></div><button onClick={() => setComposerOpen(true)} className="flex items-center gap-2 rounded-xl bg-primary px-4 py-3 text-sm font-bold text-white shadow-sm transition hover:-translate-y-0.5 hover:bg-primaryDark"><Plus className="h-4 w-4" /> <span className="hidden sm:inline">Create post</span></button></div><div className="mb-5 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm"><div className="flex items-center gap-3"><Avatar author={profile} /><button onClick={() => setComposerOpen(true)} className="flex-1 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-left text-sm text-slate-400 transition hover:border-primary">What do you want to share?</button></div><div className="mt-4 flex flex-wrap gap-2 border-t border-slate-100 pt-3"><button onClick={() => setComposerOpen(true)} className="flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold text-slate-600 hover:bg-primarySoft hover:text-primary"><ImagePlus className="h-4 w-4 text-primary" />Photo</button><button onClick={() => setComposerOpen(true)} className="flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold text-slate-600 hover:bg-primarySoft hover:text-primary"><Video className="h-4 w-4 text-primary" />Video</button><button onClick={() => { setComposerOpen(true); }} className="flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold text-slate-600 hover:bg-primarySoft hover:text-primary"><Sparkles className="h-4 w-4 text-primary" />Gig</button><button onClick={() => { setComposerOpen(true); }} className="flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold text-slate-600 hover:bg-primarySoft hover:text-primary"><Link2 className="h-4 w-4 text-primary" />Request</button></div></div><div className="mb-5 flex gap-2 overflow-auto rounded-xl border border-slate-200 bg-white p-1 shadow-sm">{filters.map((item) => <button key={item.value} onClick={() => setFilter(item.value)} className={`shrink-0 rounded-lg px-4 py-2 text-sm font-bold transition ${filter === item.value ? "bg-primary text-white" : "text-slate-500 hover:bg-primarySoft hover:text-primary"}`}>{item.label}</button>)}</div>{!client && <DemoNotice />} {error && <div className="mb-4 rounded-xl border border-red-200 bg-red-50 p-4 text-sm font-semibold text-red-700">{error}</div>}{loading ? <FeedSkeleton /> : visiblePosts.length === 0 ? <EmptyState sessionUser={sessionUser} onCreate={() => setComposerOpen(true)} /> : <div id="posts" className="space-y-5"><AnimatePresence initial={false}>{visiblePosts.map((post) => <PostCard key={post.id} post={post} userId={sessionUser} isAdmin={profile?.role === "Admin"} onChange={updatePost} onDelete={removePost} />)}</AnimatePresence><div ref={sentinel} className="flex justify-center py-5">{loadingMore && <LoaderCircle className="h-5 w-5 animate-spin text-primary" />}{!hasMore && <p className="text-xs font-semibold text-slate-400">You have reached the beginning.</p>}</div></div>}</section>
-    <aside className="hidden xl:block"><div className="sticky top-24 space-y-4"><TopGigs /><PeopleYouMayKnow /><div className="px-2 text-xs leading-5 text-slate-400">About · Community guidelines · Privacy · © 2025 talaash.</div></div></aside>
-  </div><nav className="fixed bottom-0 left-0 right-0 z-30 grid grid-cols-5 border-t border-slate-200 bg-white px-2 py-2 shadow-[0_-8px_24px_rgba(15,23,42,.08)] lg:hidden"><MobileLink href="/feed" icon={<Home />} label="Home" active /><MobileLink href="/dashboard" icon={<Sparkles />} label="Gigs" /><MobileLink href="/network" icon={<Network />} label="Network" /><MobileLink href="/messages" icon={<MessageCircle />} label="Messages" /><MobileLink href="/profile" icon={<UserRound />} label="Profile" /></nav>{composerOpen && <PostComposer user={profile} onClose={() => setComposerOpen(false)} onCreated={(post) => { setPosts((current) => [post, ...current]); setComposerOpen(false); }} />}</main>;
+  async function runSearch() {
+    const term = search.trim();
+    if (!term) {
+      setSearchPeople([]);
+      setSearchPosts([]);
+      setSearchOpen(false);
+      return;
+    }
+    setSearching(true);
+    setSearchOpen(true);
+    try {
+      const payload = await apiFetch<{ people?: unknown[]; posts?: unknown[] }>(
+        `/api/search?q=${encodeURIComponent(term)}`
+      );
+      setSearchPeople((payload.people || []).map(normalizePerson).filter((p) => p.id));
+      setSearchPosts((payload.posts || []).map(normalizePost).filter((p) => p.id));
+    } catch (err) {
+      setSearchPeople([]);
+      setSearchPosts([]);
+      setError(`Search failed. ${errorMessage(err, "Please try again.")}`);
+    } finally {
+      setSearching(false);
+    }
+  }
+
+  function updatePost(next: Post) {
+    setPosts((current) => current.map((post) => (post.id === next.id ? next : post)));
+  }
+  function removePost(id: string) {
+    setPosts((current) => current.filter((post) => post.id !== id));
+  }
+  function openComposer(type: PostType) {
+    if (signedOut || !profile) {
+      setNotice("");
+      setError("Sign in to publish a post.");
+      return;
+    }
+    setComposerType(type);
+    setComposerOpen(true);
+  }
+
+  return (
+    <main className="min-h-screen bg-[#f7f7f2] pb-24 text-[#29282d] lg:pb-8">
+      <header className="sticky top-0 z-30 border-b border-[#e6e5df] bg-[#f7f7f2] shadow-[0_2px_14px_rgba(45,42,50,.06)]">
+        <div className="mx-auto flex h-[72px] max-w-[1440px] items-center gap-5 px-4 sm:px-6">
+          <a href="/" className="shrink-0 font-display text-2xl font-bold tracking-tight text-[#29282d]">
+            talaash<span className="text-[#756548]">.</span>
+          </a>
+          <div className="relative hidden max-w-xl flex-1 md:block">
+            <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#8d8a91]" />
+            <input
+              aria-label="Search"
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") void runSearch();
+              }}
+              onFocus={() => {
+                if (searchPeople.length || searchPosts.length) setSearchOpen(true);
+              }}
+              placeholder="Search people and posts..."
+              className="h-10 w-full rounded-xl border border-[#e1e0e5] bg-[#f0f0f5] pl-10 pr-4 text-sm outline-none transition focus:border-[#756548] focus:bg-white"
+            />
+            {searchOpen && (
+              <div className="absolute left-0 right-0 top-12 z-50 max-h-[70vh] overflow-auto rounded-xl border border-slate-200 bg-white shadow-xl">
+                {searching ? (
+                  <p className="flex items-center gap-2 px-4 py-3 text-sm text-slate-500">
+                    <LoaderCircle className="h-4 w-4 animate-spin" /> Searching...
+                  </p>
+                ) : searchPeople.length === 0 && searchPosts.length === 0 ? (
+                  <p className="px-4 py-3 text-sm text-slate-500">
+                    No people or posts match &ldquo;{search.trim()}&rdquo;.
+                  </p>
+                ) : (
+                  <>
+                    {searchPeople.map((person) => (
+                      <a
+                        key={`person-${person.id}`}
+                        href={`/profile?user=${person.id}`}
+                        className="flex items-center gap-3 px-4 py-3 text-sm hover:bg-slate-50"
+                      >
+                        <Avatar author={person} />
+                        <span>
+                          <strong className="block">{person.name}</strong>
+                          <small className="text-slate-500">
+                            {person.role}
+                            {person.institute ? ` · ${person.institute}` : ""}
+                          </small>
+                        </span>
+                      </a>
+                    ))}
+                    {searchPosts.map((post) => (
+                      <a
+                        key={`post-${post.id}`}
+                        href={post.post_type === "gig" ? `/explore/${post.id}` : `/feed#post-${post.id}`}
+                        className="block border-t border-slate-100 px-4 py-3 text-sm hover:bg-slate-50"
+                      >
+                        <strong className="block truncate">{post.title || post.body.slice(0, 80)}</strong>
+                        <small className="text-slate-500">
+                          {typeLabels[post.post_type]} · {post.author.name}
+                        </small>
+                      </a>
+                    ))}
+                  </>
+                )}
+                <button
+                  onClick={() => setSearchOpen(false)}
+                  className="block w-full border-t border-slate-100 px-4 py-2 text-center text-xs font-bold text-slate-400 hover:bg-slate-50"
+                >
+                  Close search
+                </button>
+              </div>
+            )}
+          </div>
+          <nav className="ml-auto hidden items-center gap-1 lg:flex">
+            <HeaderLink href="/feed" icon={<Home />} label="Home" active />
+            <HeaderLink href="/explore" icon={<Sparkles />} label="Gigs" />
+            <HeaderLink href="/network" icon={<Network />} label="Network" />
+            <HeaderLink href="/messages" icon={<MessageCircle />} label="Messages" />
+            <div className="flex flex-col items-center">
+              <NotificationBell />
+              <span className="-mt-1 text-[10px] font-semibold text-[#77747b]">Notifications</span>
+            </div>
+          </nav>
+          <div className="flex items-center gap-2">
+            <AccountMenu isAdmin={Boolean(profile?.is_admin)} name={profile?.name} />
+            <div className="lg:hidden">
+              <NotificationBell />
+            </div>
+          </div>
+        </div>
+      </header>
+      <div className="mx-auto grid max-w-[1440px] gap-6 px-4 py-6 sm:px-6 lg:grid-cols-[280px_minmax(0,1fr)_300px] lg:py-8">
+        <aside className="hidden lg:block">
+          <div className="sticky top-24 space-y-4">
+            <ProfileCard profile={profile} signedOut={signedOut} />
+            <div className="rounded-2xl border border-slate-200 bg-white p-4 text-sm shadow-sm">
+              <p className="font-bold text-slate-900">Shortcuts</p>
+              <a href="/saved" className="mt-4 flex items-center gap-3 text-slate-500 transition hover:text-primary">
+                <Bookmark className="h-4 w-4" />
+                Saved posts &amp; gigs
+              </a>
+              <a href="/explore?mine=1" className="mt-3 flex items-center gap-3 text-slate-500 transition hover:text-primary">
+                <Sparkles className="h-4 w-4" />
+                My gigs
+              </a>
+              <a href="/feed?mine=1" className="mt-3 flex items-center gap-3 text-slate-500 transition hover:text-primary">
+                <FileImage className="h-4 w-4" />
+                My posts
+              </a>
+              <a href="/explore" className="mt-3 flex items-center gap-3 text-slate-500 transition hover:text-primary">
+                <Sparkles className="h-4 w-4" />
+                Explore gigs
+              </a>
+              <a href="/profile" className="mt-3 flex items-center gap-3 text-slate-500 transition hover:text-primary">
+                <UserRound className="h-4 w-4" />
+                My profile
+              </a>
+            </div>
+          </div>
+        </aside>
+        <section className="min-w-0">
+          <div className="mb-5 overflow-hidden rounded-2xl bg-[#302b36] p-7 text-white shadow-sm sm:p-9">
+            <p className="text-[10px] uppercase tracking-[.22em] text-[#c5b9c9]">A new day. New possibilities.</p>
+            <h2 className="mt-5 max-w-lg text-3xl font-normal leading-tight sm:text-4xl">
+              Your next opportunity
+              <br />
+              <em className="font-serif text-[#d6cba3]">starts right here.</em>
+            </h2>
+            <p className="mt-4 max-w-md text-sm leading-6 text-[#c5bfca]">
+              Your skills could bring someone&apos;s next idea to life.
+            </p>
+          </div>
+          <div className="mb-5 flex items-center justify-between gap-3">
+            <div>
+              <p className="text-xs font-bold uppercase tracking-[.18em] text-primary">Your community</p>
+              <h1 className="mt-1 font-display text-3xl font-bold tracking-tight text-slate-900">
+                {mineOnly ? "My posts" : "Your feed"}
+              </h1>
+              {mineOnly && (
+                <a href="/feed" className="mt-1 inline-block text-xs font-bold text-primary">
+                  Back to full feed
+                </a>
+              )}
+            </div>
+            <button
+              onClick={() => openComposer("post")}
+              className="flex items-center gap-2 rounded-xl bg-primary px-4 py-3 text-sm font-bold text-white shadow-sm transition hover:-translate-y-0.5 hover:bg-primaryDark"
+            >
+              <Plus className="h-4 w-4" /> <span className="hidden sm:inline">Create post</span>
+            </button>
+          </div>
+          {authChecked && signedOut && (
+            <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-primary/30 bg-primarySoft/40 p-4 text-sm shadow-sm">
+              <p className="font-semibold text-slate-700">
+                You are browsing as a guest. Sign in to post, like, comment, save and message people.
+              </p>
+              <a href="/auth" className="rounded-lg bg-primary px-4 py-2 text-sm font-bold text-white transition hover:bg-primaryDark">
+                Sign in
+              </a>
+            </div>
+          )}
+          <div className="mb-5 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+            <div className="flex items-center gap-3">
+              <Avatar author={profile} />
+              <button
+                onClick={() => openComposer("post")}
+                className="flex-1 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-left text-sm text-slate-400 transition hover:border-primary"
+              >
+                What do you want to share?
+              </button>
+            </div>
+            <div className="mt-4 flex flex-wrap gap-2 border-t border-slate-100 pt-3">
+              <button onClick={() => openComposer("post")} className="flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold text-slate-600 hover:bg-primarySoft hover:text-primary">
+                <ImagePlus className="h-4 w-4 text-primary" />
+                Photo
+              </button>
+              <button onClick={() => openComposer("post")} className="flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold text-slate-600 hover:bg-primarySoft hover:text-primary">
+                <Video className="h-4 w-4 text-primary" />
+                Video
+              </button>
+              <button onClick={() => openComposer("project")} className="flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold text-slate-600 hover:bg-primarySoft hover:text-primary">
+                <FileImage className="h-4 w-4 text-primary" />
+                Project
+              </button>
+              <button onClick={() => openComposer("gig")} className="flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold text-slate-600 hover:bg-primarySoft hover:text-primary">
+                <Sparkles className="h-4 w-4 text-primary" />
+                Gig
+              </button>
+              <button onClick={() => openComposer("request")} className="flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold text-slate-600 hover:bg-primarySoft hover:text-primary">
+                <Link2 className="h-4 w-4 text-primary" />
+                Request
+              </button>
+            </div>
+          </div>
+          <div className="mb-5 flex gap-2 overflow-auto rounded-xl border border-slate-200 bg-white p-1 shadow-sm">
+            {filters.map((item) => (
+              <button
+                key={item.value}
+                onClick={() => setFilter(item.value)}
+                className={`shrink-0 rounded-lg px-4 py-2 text-sm font-bold transition ${
+                  filter === item.value ? "bg-primary text-white" : "text-slate-500 hover:bg-primarySoft hover:text-primary"
+                }`}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
+          {error && (
+            <div className="mb-4 rounded-xl border border-red-200 bg-red-50 p-4 text-sm font-semibold text-red-700">
+              {error}{" "}
+              {signedOut && (
+                <a href="/auth" className="font-bold underline">
+                  Sign in
+                </a>
+              )}
+            </div>
+          )}
+          {notice && (
+            <div className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm font-semibold text-emerald-800">
+              {notice}
+            </div>
+          )}
+          {loading ? (
+            <FeedSkeleton />
+          ) : visiblePosts.length === 0 ? (
+            <EmptyState
+              signedOut={signedOut}
+              mineOnly={mineOnly}
+              filtered={filter !== "all"}
+              onCreate={() => openComposer(filter === "all" ? "post" : filter)}
+            />
+          ) : (
+            <div id="posts" className="space-y-5">
+              <AnimatePresence initial={false}>
+                {visiblePosts.map((post) => (
+                  <PostCard
+                    key={post.id}
+                    post={post}
+                    userId={userId}
+                    isAdmin={Boolean(profile?.is_admin)}
+                    onChange={updatePost}
+                    onDelete={removePost}
+                    onError={setError}
+                    onNotice={setNotice}
+                  />
+                ))}
+              </AnimatePresence>
+              <p className="py-5 text-center text-xs font-semibold text-slate-400">
+                You have reached the beginning.
+              </p>
+            </div>
+          )}
+        </section>
+        <aside className="hidden xl:block">
+          <div className="sticky top-24 space-y-4">
+            <TopGigs />
+            <PeopleYouMayKnow />
+            <div className="px-2 text-xs leading-5 text-slate-400">
+              About · Community guidelines · Privacy · © 2025 talaash.
+            </div>
+          </div>
+        </aside>
+      </div>
+      <nav className="fixed bottom-0 left-0 right-0 z-30 grid grid-cols-5 border-t border-slate-200 bg-white px-2 py-2 shadow-[0_-8px_24px_rgba(15,23,42,.08)] lg:hidden">
+        <MobileLink href="/feed" icon={<Home />} label="Home" active />
+        <MobileLink href="/explore" icon={<Sparkles />} label="Gigs" />
+        <MobileLink href="/network" icon={<Network />} label="Network" />
+        <MobileLink href="/messages" icon={<MessageCircle />} label="Messages" />
+        <MobileLink href="/profile" icon={<UserRound />} label="Profile" />
+      </nav>
+      {composerOpen && profile && (
+        <PostComposer
+          user={profile}
+          initialType={composerType}
+          onClose={() => setComposerOpen(false)}
+          onCreated={(post) => {
+            setPosts((current) => [post, ...current.filter((item) => item.id !== post.id)]);
+            setComposerOpen(false);
+            setNotice("Your post is live.");
+            setError("");
+          }}
+        />
+      )}
+    </main>
+  );
 }
 
-function HeaderLink({ href, icon, label, active }: { href: string; icon: React.ReactNode; label: string; active?: boolean }) { return <a href={href} className={`flex min-w-[58px] flex-col items-center gap-1 rounded-xl px-2 py-1.5 text-[10px] font-bold transition hover:bg-primarySoft hover:text-primary ${active ? "text-primary" : "text-slate-500"}`}>{React.cloneElement(icon as React.ReactElement<{ className?: string }>, { className: "h-5 w-5" })}<span>{label}</span></a>; }
-function MobileLink({ href, icon, label, active }: { href: string; icon: React.ReactNode; label: string; active?: boolean }) { return <a href={href} className={`flex flex-col items-center gap-1 rounded-lg px-1 py-1 text-[10px] font-bold ${active ? "text-primary" : "text-slate-400"}`}>{React.cloneElement(icon as React.ReactElement<{ className?: string }>, { className: "h-5 w-5" })}<span>{label}</span></a>; }
-function ProfileCard({ profile, sessionUser }: { profile: Author | null; sessionUser: string | null }) { return <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm"><div className="h-24 bg-gradient-to-br from-primary to-emerald-900" /><div className="px-5 pb-5"><div className="-mt-9 flex h-[72px] w-[72px] items-center justify-center overflow-hidden rounded-2xl border-4 border-white bg-primarySoft text-2xl font-bold text-primary shadow-sm">{profile?.avatar_url ? <img src={profile.avatar_url} alt="" className="h-full w-full object-cover" /> : profile?.name?.slice(0, 1) || "?"}</div><h2 className="mt-3 font-display text-lg font-bold">{profile?.name || (sessionUser ? "Your profile" : "Welcome to Talaash")}</h2><p className="mt-1 text-xs leading-5 text-slate-500">{profile ? `${profile.role} · Building a better portfolio` : "Sign in to share your work and connect."}</p><div className="mt-5 border-t border-slate-100 pt-4 text-xs text-slate-500"><span>Profile views</span><strong className="float-right text-primary">128</strong></div>{!sessionUser && <a href="/auth" className="mt-4 block rounded-lg bg-primary px-3 py-2 text-center text-xs font-bold text-white transition hover:bg-primaryDark">Sign in to interact</a>}</div></div>; }
-function TopGigs() { return <div id="gigs" className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"><div className="flex items-center justify-between"><h2 className="font-display text-lg font-bold">Top gigs</h2><a href="/dashboard" className="text-xs font-bold text-primary">See all</a></div><div className="mt-4 space-y-4"><GigPreview title="Brand identity design" price="$120" rating="4.9" /><GigPreview title="Next.js landing page" price="$250" rating="4.8" /></div></div>; }
-function GigPreview({ title, price, rating }: { title: string; price: string; rating: string }) { return <div className="group flex gap-3"><div className="h-14 w-14 shrink-0 rounded-xl bg-gradient-to-br from-primarySoft to-emerald-200 transition group-hover:scale-105" /><div className="min-w-0 flex-1"><h3 className="truncate text-sm font-bold">{title}</h3><p className="mt-1 text-xs text-slate-500">★ {rating} · From <strong className="text-slate-700">{price}</strong></p><button className="mt-2 text-xs font-bold text-primary hover:underline">Order</button></div></div>; }
-function PeopleYouMayKnow() { return <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"><h2 className="font-display text-lg font-bold">People you may know</h2><div className="mt-4 space-y-4">{["Ayesha Khan", "Hamza Ali", "Sara Ahmed"].map((name) => <div key={name} className="flex items-center gap-3"><div className="flex h-9 w-9 items-center justify-center rounded-full bg-primarySoft text-sm font-bold text-primary">{name[0]}</div><div className="min-w-0 flex-1"><p className="truncate text-sm font-bold">{name}</p><p className="text-[11px] text-slate-500">Student creator</p></div><button className="rounded-lg border border-primary px-2 py-1 text-[10px] font-bold text-primary transition hover:bg-primary hover:text-white">Connect</button></div>)}</div></div>; }
-function DemoNotice() { return <div className="mb-4 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">Supabase is not configured, so the shared feed is waiting for connection. Demo mode keeps the page usable without creating fake posts.</div>; }
-function EmptyState({ sessionUser, onCreate }: { sessionUser: string | null; onCreate: () => void }) { return <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-12 text-center shadow-sm"><FileImage className="mx-auto h-10 w-10 text-slate-300" /><h2 className="mt-4 font-display text-xl font-bold">Nothing here yet</h2><p className="mx-auto mt-2 max-w-sm text-sm leading-6 text-slate-500">Be the first person to share a project, offer a service, or ask the community a question.</p>{sessionUser ? <button onClick={onCreate} className="mt-5 rounded-lg bg-emerald-700 px-4 py-2 text-sm font-bold text-white">Create the first post</button> : <a href="/auth" className="mt-5 inline-block rounded-lg bg-emerald-700 px-4 py-2 text-sm font-bold text-white">Sign in to post</a>}</div>; }
-function FeedSkeleton() { return <div className="space-y-5">{[1, 2, 3].map((item) => <div key={item} className="h-64 animate-pulse rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"><div className="flex gap-3"><div className="h-10 w-10 rounded-full bg-slate-200" /><div className="space-y-2"><div className="h-3 w-32 rounded bg-slate-200" /><div className="h-2 w-20 rounded bg-slate-100" /></div></div><div className="mt-6 h-4 w-3/4 rounded bg-slate-200" /><div className="mt-3 h-3 w-full rounded bg-slate-100" /><div className="mt-8 h-24 rounded-xl bg-slate-100" /></div>)}</div>; }
+function HeaderLink({
+  href,
+  icon,
+  label,
+  active,
+}: {
+  href: string;
+  icon: React.ReactNode;
+  label: string;
+  active?: boolean;
+}) {
+  return (
+    <a
+      href={href}
+      className={`flex min-w-[58px] flex-col items-center gap-1 rounded-xl px-2 py-1.5 text-[10px] font-bold transition hover:bg-primarySoft hover:text-primary ${
+        active ? "text-primary" : "text-slate-500"
+      }`}
+    >
+      {React.cloneElement(icon as React.ReactElement<{ className?: string }>, { className: "h-5 w-5" })}
+      <span>{label}</span>
+    </a>
+  );
+}
+function MobileLink({
+  href,
+  icon,
+  label,
+  active,
+}: {
+  href: string;
+  icon: React.ReactNode;
+  label: string;
+  active?: boolean;
+}) {
+  return (
+    <a
+      href={href}
+      className={`flex flex-col items-center gap-1 rounded-lg px-1 py-1 text-[10px] font-bold ${
+        active ? "text-primary" : "text-slate-400"
+      }`}
+    >
+      {React.cloneElement(icon as React.ReactElement<{ className?: string }>, { className: "h-5 w-5" })}
+      <span>{label}</span>
+    </a>
+  );
+}
+function ProfileCard({ profile, signedOut }: { profile: ProfileRow | null; signedOut: boolean }) {
+  return (
+    <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+      <div className="h-24 bg-gradient-to-br from-primary to-emerald-900" />
+      <div className="px-5 pb-5">
+        <div className="-mt-9 flex h-[72px] w-[72px] items-center justify-center overflow-hidden rounded-2xl border-4 border-white bg-primarySoft text-2xl font-bold text-primary shadow-sm">
+          {profile?.avatar_url ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={profile.avatar_url} alt="" className="h-full w-full object-cover" />
+          ) : (
+            profile?.name?.slice(0, 1) || "?"
+          )}
+        </div>
+        <h2 className="mt-3 font-display text-lg font-bold">
+          {profile?.name || (signedOut ? "Welcome to Talaash" : "Your profile")}
+        </h2>
+        <p className="mt-1 text-xs leading-5 text-slate-500">
+          {profile ? `${profile.role} · Building a better portfolio` : "Sign in to share your work and connect."}
+        </p>
+        {profile && (
+          <a
+            href="/profile"
+            className="mt-5 block rounded-lg border border-primary px-3 py-2 text-center text-xs font-bold text-primary transition hover:bg-primary hover:text-white"
+          >
+            Edit profile &amp; photo
+          </a>
+        )}
+        {!profile && (
+          <a
+            href="/auth"
+            className="mt-4 block rounded-lg bg-primary px-3 py-2 text-center text-xs font-bold text-white transition hover:bg-primaryDark"
+          >
+            Sign in to interact
+          </a>
+        )}
+      </div>
+    </div>
+  );
+}
+function TopGigs() {
+  return (
+    <div id="gigs" className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+      <h2 className="font-display text-lg font-bold">Gigs</h2>
+      <p className="mt-2 text-sm leading-6 text-slate-500">
+        Services posted by students and fresh graduates appear here and in Explore.
+      </p>
+      <a href="/explore" className="mt-4 inline-block rounded-lg bg-primary px-4 py-2 text-sm font-bold text-white">
+        Explore gigs
+      </a>
+    </div>
+  );
+}
+function PeopleYouMayKnow() {
+  return (
+    <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+      <h2 className="font-display text-lg font-bold">Your network</h2>
+      <p className="mt-2 text-sm leading-6 text-slate-500">
+        Find students, mentors and clients, and send connection requests.
+      </p>
+      <a
+        href="/network"
+        className="mt-4 inline-block rounded-lg border border-primary px-4 py-2 text-sm font-bold text-primary"
+      >
+        Open network
+      </a>
+    </div>
+  );
+}
+function EmptyState({
+  signedOut,
+  mineOnly,
+  filtered,
+  onCreate,
+}: {
+  signedOut: boolean;
+  mineOnly: boolean;
+  filtered: boolean;
+  onCreate: () => void;
+}) {
+  return (
+    <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-12 text-center shadow-sm">
+      <FileImage className="mx-auto h-10 w-10 text-slate-300" />
+      <h2 className="mt-4 font-display text-xl font-bold">Nothing here yet</h2>
+      <p className="mx-auto mt-2 max-w-sm text-sm leading-6 text-slate-500">
+        {mineOnly
+          ? "You have not posted anything yet. Share your first project, gig or request."
+          : filtered
+            ? "No posts of this type yet. Be the first to share one."
+            : "Be the first person to share a project, offer a service, or ask the community a question."}
+      </p>
+      {!signedOut ? (
+        <button onClick={onCreate} className="mt-5 rounded-lg bg-emerald-700 px-4 py-2 text-sm font-bold text-white">
+          Create the first post
+        </button>
+      ) : (
+        <a href="/auth" className="mt-5 inline-block rounded-lg bg-emerald-700 px-4 py-2 text-sm font-bold text-white">
+          Sign in to post
+        </a>
+      )}
+    </div>
+  );
+}
+function FeedSkeleton() {
+  return (
+    <div className="space-y-5">
+      {[1, 2, 3].map((item) => (
+        <div key={item} className="h-64 animate-pulse rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+          <div className="flex gap-3">
+            <div className="h-10 w-10 rounded-full bg-slate-200" />
+            <div className="space-y-2">
+              <div className="h-3 w-32 rounded bg-slate-200" />
+              <div className="h-2 w-20 rounded bg-slate-100" />
+            </div>
+          </div>
+          <div className="mt-6 h-4 w-3/4 rounded bg-slate-200" />
+          <div className="mt-3 h-3 w-full rounded bg-slate-100" />
+          <div className="mt-8 h-24 rounded-xl bg-slate-100" />
+        </div>
+      ))}
+    </div>
+  );
+}
 
-function PostCard({ post, userId, isAdmin, onChange, onDelete }: { post: Post; userId: string | null; isAdmin: boolean; onChange: (post: Post) => void; onDelete: (id: string) => void }) {
-  const client = createSupabaseBrowserClient();
-  const author = Array.isArray(post.profiles) ? post.profiles[0] : post.profiles;
+function PostCard({
+  post,
+  userId,
+  isAdmin,
+  onChange,
+  onDelete,
+  onError,
+  onNotice,
+}: {
+  post: Post;
+  userId: string | null;
+  isAdmin: boolean;
+  onChange: (post: Post) => void;
+  onDelete: (id: string) => void;
+  onError: (message: string) => void;
+  onNotice: (message: string) => void;
+}) {
+  const author = post.author;
   const [comment, setComment] = useState("");
   const [showComments, setShowComments] = useState(false);
   const [busy, setBusy] = useState(false);
-  const liked = Boolean(userId && post.likes?.some((like) => like.user_id === userId));
-  async function toggleLike() { if (!client || !userId) return; setBusy(true); const mutation = liked ? client.from("likes").delete().eq("post_id", post.id).eq("user_id", userId) : client.from("likes").insert({ post_id: post.id, user_id: userId }); const { error: mutationError } = await mutation; if (mutationError) logSupabaseError("Feed like mutation failed", mutationError); const { data, error: refreshError } = await client.from("posts").select(postSelect).eq("id", post.id).single(); if (refreshError) logSupabaseError("Feed post refresh failed", refreshError); if (data) onChange(data as unknown as Post); setBusy(false); }
-  async function addComment(event: FormEvent) { event.preventDefault(); if (!client || !userId || !comment.trim()) return; const { error: commentError } = await client.from("comments").insert({ post_id: post.id, author_id: userId, body: comment.trim() }); if (commentError) { logSupabaseError("Feed comment insert failed", commentError); return; } setComment(""); const { data, error: refreshError } = await client.from("posts").select(postSelect).eq("id", post.id).single(); if (refreshError) logSupabaseError("Feed post refresh failed", refreshError); if (data) onChange(data as unknown as Post); setShowComments(true); }
-  async function deletePost() { if (!client || !userId || !window.confirm("Delete this post?")) return; const { error } = await client.from("posts").delete().eq("id", post.id); if (error) logSupabaseError("Feed post deletion failed", error); else onDelete(post.id); }
-  return <motion.article layout initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -12 }} className={`overflow-hidden rounded-2xl border bg-white shadow-sm transition hover:shadow-md ${typeStyles[post.post_type]}`}><div className="p-5"><div className="flex items-start gap-3"><Avatar author={author} /><div className="min-w-0 flex-1"><div className="flex items-center gap-2"><h2 className="truncate text-sm font-bold">{author?.name || "Talash member"}</h2>{author?.verified && <span title="Blue tick"><Check className="h-4 w-4 rounded-full bg-blue-600 p-0.5 text-white" /></span>}<span className="rounded bg-primarySoft px-2 py-1 text-[9px] font-bold uppercase text-primary">{author?.role || "Member"}</span></div><p className="mt-1 text-xs text-slate-400">{timeAgo(post.created_at)}</p></div>{userId && (userId === post.author_id || isAdmin) && <button aria-label="Delete post" onClick={() => void deletePost()} className="rounded-lg p-2 text-slate-400 hover:bg-red-50 hover:text-red-600"><Trash2 className="h-4 w-4" /></button>}<MoreHorizontal className="h-5 w-5 text-slate-300" /></div>{post.title && <h3 className="mt-5 font-display text-2xl font-bold">{post.title}</h3>}<p className="mt-4 whitespace-pre-wrap text-sm leading-7 text-slate-700">{post.body}</p>{post.post_type !== "post" && <div className="mt-4 flex items-center justify-between rounded-xl bg-white/80 p-3 text-sm"><span className="font-bold text-slate-600">{typeLabels[post.post_type]}</span>{post.price !== null && <strong className="text-lg text-primary">${post.price}</strong>}</div>}</div>{post.media?.length > 0 && <div className={`grid gap-1 ${post.media.length > 1 ? "grid-cols-2" : "grid-cols-1"}`}>{post.media.map((media) => media.type === "video" ? <video key={media.url} src={media.url} controls className="max-h-96 w-full bg-slate-900 object-contain" /> : <img key={media.url} src={media.url} alt={media.name || "Post media"} className="max-h-96 w-full object-cover" />)}</div>}<div className="flex items-center justify-between border-t border-slate-100 px-5 py-3 text-xs font-semibold text-slate-400"><span>{post.likes?.length || 0} likes · {post.comments?.length || 0} comments</span></div><div className="flex border-t border-slate-100 px-3 py-2"><button onClick={() => userId ? void toggleLike() : undefined} className={`flex-1 rounded-lg py-2 text-sm font-bold transition hover:bg-primarySoft ${liked ? "text-rose-600" : "text-slate-500"}`}>{busy ? <LoaderCircle className="mr-2 inline h-4 w-4 animate-spin" /> : <Heart className={`mr-2 inline h-4 w-4 ${liked ? "fill-current" : ""}`} />}Like</button><button onClick={() => setShowComments(!showComments)} className="flex-1 rounded-lg py-2 text-sm font-bold text-slate-500 transition hover:bg-primarySoft"><MessageCircle className="mr-2 inline h-4 w-4" />Comment</button><button className="flex-1 rounded-lg py-2 text-sm font-bold text-slate-500 transition hover:bg-primarySoft"><Share2 className="mr-2 inline h-4 w-4" />Share</button><button className="flex-1 rounded-lg py-2 text-sm font-bold text-slate-500 transition hover:bg-primarySoft"><Bookmark className="mr-2 inline h-4 w-4" />Save</button></div>{showComments && <div className="border-t border-slate-100 p-5">{post.comments?.map((item) => <div key={item.id} className="mb-3 rounded-xl bg-slate-50 p-3 text-sm"><strong>{(Array.isArray(item.profiles) ? item.profiles[0] : item.profiles)?.name || "Member"}</strong><p className="mt-1 text-slate-600">{item.body}</p></div>)}{userId ? <form onSubmit={addComment} className="flex gap-2"><input value={comment} onChange={(event) => setComment(event.target.value)} placeholder="Write a comment..." className="min-w-0 flex-1 rounded-lg border border-slate-200 px-3 py-2 text-sm outline-none focus:border-primary" /><button className="flex h-10 w-10 items-center justify-center rounded-lg bg-primary text-white"><Send className="h-4 w-4" /></button></form> : <a href="/auth" className="block rounded-lg bg-slate-100 p-3 text-center text-sm font-bold text-primary">Sign in to interact</a>}</div>}</motion.article>;
-}
-function Avatar({ author }: { author: Author | null | undefined }) { return <div className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-emerald-100 text-sm font-bold text-emerald-800">{author?.avatar_url ? <img src={author.avatar_url} alt="" className="h-full w-full object-cover" /> : author?.name?.slice(0, 1) || "?"}</div>; }
-function timeAgo(value: string) { const seconds = Math.max(1, Math.floor((Date.now() - new Date(value).getTime()) / 1000)); if (seconds < 60) return "just now"; if (seconds < 3600) return `${Math.floor(seconds / 60)}m ago`; if (seconds < 86400) return `${Math.floor(seconds / 3600)}h ago`; return `${Math.floor(seconds / 86400)}d ago`; }
+  const [commentBusy, setCommentBusy] = useState(false);
+  const [saveBusy, setSaveBusy] = useState(false);
+  const liked = Boolean(userId && post.likes.includes(userId));
 
-function PostComposer({ user, onClose, onCreated }: { user: Author | null; onClose: () => void; onCreated: (post: Post) => void }) {
-  const client = createSupabaseBrowserClient();
-  const [postType, setPostType] = useState<PostType>("post"); const [title, setTitle] = useState(""); const [body, setBody] = useState(""); const [price, setPrice] = useState(""); const [files, setFiles] = useState<File[]>([]); const [progress, setProgress] = useState(0); const [error, setError] = useState(""); const [saving, setSaving] = useState(false);
-  function chooseFiles(event: ChangeEvent<HTMLInputElement>) { const selected = Array.from(event.target.files || []); if (selected.some((file) => file.size > 50 * 1024 * 1024)) { setError("Each photo or video must be 50 MB or smaller."); return; } setFiles(selected); }
-  async function submit(event: FormEvent) { event.preventDefault(); setError(""); if (!client) { setError("Supabase is not configured. Connect it to publish shared posts."); return; } if (!body.trim() || (postType !== "post" && !title.trim())) { setError("Add the content and a title for this post type."); return; } setSaving(true); setProgress(5); const { data: auth } = await client.auth.getUser(); if (!auth.user) { setError("Sign in to publish a post."); setSaving(false); return; } const media: MediaItem[] = []; for (const [index, file] of files.entries()) { const path = `${auth.user.id}/${Date.now()}-${index}-${file.name.replace(/[^a-zA-Z0-9.-]/g, "-")}`; const upload = await client.storage.from("post-media").upload(path, file, { upsert: false, contentType: file.type }); if (upload.error) { logSupabaseError("Feed media upload failed", upload.error); setError(upload.error.message); setSaving(false); return; } const url = client.storage.from("post-media").getPublicUrl(path).data.publicUrl; media.push({ url, name: file.name, type: file.type.startsWith("video/") ? "video" : "image" }); setProgress(Math.round((index + 1) / files.length * 75)); } const inserted = await client.from("posts").insert({ author_id: auth.user.id, post_type: postType, title: title.trim() || null, body: body.trim(), price: price ? Number(price) : null, media }).select(postSelect).single(); if (inserted.error) { logSupabaseError("Feed post insert failed", inserted.error); setError(inserted.error.message); } else { setProgress(100); onCreated(inserted.data as unknown as Post); } setSaving(false); }
-  return <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/60 p-0 sm:items-center sm:p-4"><motion.form initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} onSubmit={submit} className="max-h-[92vh] w-full max-w-xl overflow-auto rounded-t-2xl bg-white p-5 shadow-2xl sm:rounded-2xl sm:p-6"><div className="flex items-center justify-between"><div><p className="text-xs font-bold uppercase tracking-[.18em] text-emerald-700">Create</p><h2 className="font-display text-2xl font-bold">Share with the community</h2></div><button type="button" onClick={onClose} aria-label="Close"><X className="h-5 w-5 text-slate-400" /></button></div><div className="mt-5 flex gap-2 overflow-auto">{(["post", "project", "gig", "request"] as PostType[]).map((type) => <button type="button" key={type} onClick={() => setPostType(type)} className={`shrink-0 rounded-lg px-3 py-2 text-xs font-bold ${postType === type ? "bg-emerald-700 text-white" : "bg-slate-100 text-slate-500"}`}>{typeLabels[type]}</button>)}</div>{postType !== "post" && <input value={title} onChange={(event) => setTitle(event.target.value)} placeholder={`${typeLabels[postType]} title`} className="mt-5 w-full rounded-xl border border-slate-200 px-4 py-3 text-sm outline-none focus:border-emerald-600" />}{postType === "gig" && <input type="number" min="0" value={price} onChange={(event) => setPrice(event.target.value)} placeholder="Starting price (USD)" className="mt-3 w-full rounded-xl border border-slate-200 px-4 py-3 text-sm outline-none focus:border-emerald-600" />}<textarea required value={body} onChange={(event) => setBody(event.target.value)} placeholder={postType === "request" ? "What help do you need?" : "What are you building, learning, or offering?"} className="mt-4 min-h-36 w-full resize-none rounded-xl border border-slate-200 p-4 text-sm leading-6 outline-none focus:border-emerald-600" /><label className="mt-4 flex cursor-pointer items-center justify-center gap-2 rounded-xl border border-dashed border-emerald-300 bg-emerald-50 p-4 text-sm font-bold text-emerald-800"><Upload className="h-4 w-4" /> Add photos or videos<input type="file" multiple accept="image/*,video/*" onChange={chooseFiles} className="hidden" /></label>{files.length > 0 && <div className="mt-3 flex flex-wrap gap-2">{files.map((file) => <span key={file.name} className="rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-600">{file.type.startsWith("video/") ? <Video className="mr-1 inline h-3 w-3" /> : <ImagePlus className="mr-1 inline h-3 w-3" />}{file.name}</span>)}</div>}{saving && <div className="mt-4"><div className="mb-1 flex justify-between text-xs font-bold text-slate-500"><span>Uploading</span><span>{progress}%</span></div><div className="h-2 overflow-hidden rounded-full bg-slate-100"><motion.div animate={{ width: `${progress}%` }} className="h-full bg-emerald-600" /></div></div>}{error && <p className="mt-3 rounded-lg bg-red-50 p-3 text-sm font-semibold text-red-700">{error}</p>}<button disabled={saving} className="mt-5 flex w-full items-center justify-center gap-2 rounded-xl bg-slate-900 py-3.5 text-sm font-bold text-white transition hover:bg-emerald-800 disabled:opacity-60">{saving ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />} Publish</button></motion.form></div>;
+  async function toggleLike() {
+    if (!userId) {
+      onError("Sign in to like posts.");
+      return;
+    }
+    if (busy) return;
+    setBusy(true);
+    try {
+      const payload = await apiFetch<{ likes?: unknown[]; liked?: boolean }>(
+        `/api/posts/${post.id}/like`,
+        { method: "POST" }
+      );
+      const likes = Array.isArray(payload.likes)
+        ? payload.likes.map((like) => String(like))
+        : payload.liked
+          ? [...post.likes, userId]
+          : post.likes.filter((id) => id !== userId);
+      onChange({ ...post, likes });
+      onError("");
+    } catch (err) {
+      onError(`Like failed. ${errorMessage(err, "Please try again.")}`);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function addComment(event: FormEvent) {
+    event.preventDefault();
+    if (!userId) {
+      onError("Sign in to comment.");
+      return;
+    }
+    if (!comment.trim() || commentBusy) return;
+    setCommentBusy(true);
+    try {
+      const payload = await apiFetch<{ comment?: unknown }>(`/api/posts/${post.id}/comments`, {
+        method: "POST",
+        body: JSON.stringify({ body: comment.trim() }),
+      });
+      const created = payload.comment ? normalizeComment(payload.comment) : null;
+      onChange({
+        ...post,
+        comments: created && created.id
+          ? [...post.comments, created]
+          : post.comments,
+      });
+      setComment("");
+      setShowComments(true);
+      onError("");
+      if (!created) onNotice("Comment posted. It will appear on refresh.");
+    } catch (err) {
+      onError(`Comment failed. ${errorMessage(err, "Please try again.")}`);
+    } finally {
+      setCommentBusy(false);
+    }
+  }
+
+  async function sharePost() {
+    const url =
+      post.post_type === "gig"
+        ? `${window.location.origin}/explore/${post.id}`
+        : `${window.location.origin}/feed#post-${post.id}`;
+    try {
+      if (navigator.share) {
+        await navigator.share({ title: post.title || "Talaash post", text: post.body.slice(0, 120), url });
+        onNotice("Post shared.");
+      } else {
+        await navigator.clipboard.writeText(url);
+        onNotice("Post link copied.");
+      }
+      onError("");
+    } catch (err) {
+      if (err instanceof DOMException && err.name === "AbortError") return; // share sheet cancelled
+      try {
+        await navigator.clipboard.writeText(url);
+        onNotice("Post link copied.");
+      } catch {
+        onError(`Could not copy the link. Copy it manually: ${url}`);
+      }
+    }
+  }
+
+  async function toggleSave() {
+    if (!userId) {
+      onError("Sign in to save posts.");
+      return;
+    }
+    if (saveBusy) return;
+    setSaveBusy(true);
+    try {
+      await toggleSavedApi(post.id, post.saved);
+      onChange({ ...post, saved: !post.saved });
+      onNotice(post.saved ? "Removed from saved posts." : "Post saved.");
+      onError("");
+    } catch (err) {
+      onError(`Save failed. ${errorMessage(err, "Please try again.")}`);
+    } finally {
+      setSaveBusy(false);
+    }
+  }
+
+  async function deletePost() {
+    if (!userId || !window.confirm("Delete this post? This cannot be undone.")) return;
+    try {
+      await apiFetch(`/api/posts/${post.id}`, { method: "DELETE" });
+      onDelete(post.id);
+      onNotice("Post deleted.");
+      onError("");
+    } catch (err) {
+      onError(`Delete failed. ${errorMessage(err, "Please try again.")}`);
+    }
+  }
+
+  return (
+    <motion.article
+      id={`post-${post.id}`}
+      layout
+      initial={{ opacity: 0, y: 12 }}
+      animate={{ opacity: 1, y: 0 }}
+      exit={{ opacity: 0, y: -12 }}
+      className={`overflow-hidden rounded-2xl border bg-white shadow-sm transition hover:shadow-md ${typeStyles[post.post_type]}`}
+    >
+      <div className="p-5">
+        <div className="flex items-start gap-3">
+          <Avatar author={author} />
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-2">
+              <h2 className="truncate text-sm font-bold">{author?.name || "Talaash member"}</h2>
+              {author?.verified && (
+                <span title="Blue tick">
+                  <Check className="h-4 w-4 rounded-full bg-blue-600 p-0.5 text-white" />
+                </span>
+              )}
+              <span className="rounded bg-primarySoft px-2 py-1 text-[9px] font-bold uppercase text-primary">
+                {author?.role || "Member"}
+              </span>
+            </div>
+            <p className="mt-1 text-xs text-slate-400">{timeAgo(post.created_at)}</p>
+          </div>
+          {userId && (userId === author?.id || isAdmin) && (
+            <button
+              aria-label="Delete post"
+              onClick={() => void deletePost()}
+              className="rounded-lg p-2 text-slate-400 hover:bg-red-50 hover:text-red-600"
+            >
+              <Trash2 className="h-4 w-4" />
+            </button>
+          )}
+          <MoreHorizontal className="h-5 w-5 text-slate-300" />
+        </div>
+        {post.title && <h3 className="mt-5 font-display text-2xl font-bold">{post.title}</h3>}
+        <p className="mt-4 whitespace-pre-wrap text-sm leading-7 text-slate-700">{post.body}</p>
+        {post.post_type !== "post" && (
+          <div className="mt-4 flex items-center justify-between rounded-xl bg-white/80 p-3 text-sm">
+            <span className="font-bold text-slate-600">{typeLabels[post.post_type]}</span>
+            {post.price !== null && <strong className="text-lg text-primary">${post.price}</strong>}
+          </div>
+        )}
+      </div>
+      {post.media.length > 0 && (
+        <div className={`grid gap-1 ${post.media.length > 1 ? "grid-cols-2" : "grid-cols-1"}`}>
+          {post.media.map((media) =>
+            media.type === "video" ? (
+              <video key={media.url} src={media.url} controls className="max-h-96 w-full bg-slate-900 object-contain" />
+            ) : (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img key={media.url} src={media.url} alt={media.name || "Post media"} className="max-h-96 w-full object-cover" />
+            )
+          )}
+        </div>
+      )}
+      <div className="flex items-center justify-between border-t border-slate-100 px-5 py-3 text-xs font-semibold text-slate-400">
+        <span>
+          {post.likes.length} likes · {post.comments.length} comments
+        </span>
+      </div>
+      <div className="flex border-t border-slate-100 px-3 py-2">
+        <button
+          onClick={() => void toggleLike()}
+          className={`flex-1 rounded-lg py-2 text-sm font-bold transition hover:bg-primarySoft ${
+            liked ? "text-rose-600" : "text-slate-500"
+          }`}
+        >
+          {busy ? (
+            <LoaderCircle className="mr-2 inline h-4 w-4 animate-spin" />
+          ) : (
+            <Heart className={`mr-2 inline h-4 w-4 ${liked ? "fill-current" : ""}`} />
+          )}
+          Like
+        </button>
+        <button
+          onClick={() => setShowComments(!showComments)}
+          className="flex-1 rounded-lg py-2 text-sm font-bold text-slate-500 transition hover:bg-primarySoft"
+        >
+          <MessageCircle className="mr-2 inline h-4 w-4" />
+          Comment
+        </button>
+        <button
+          onClick={() => void sharePost()}
+          className="flex-1 rounded-lg py-2 text-sm font-bold text-slate-500 transition hover:bg-primarySoft"
+        >
+          <Share2 className="mr-2 inline h-4 w-4" />
+          Share
+        </button>
+        <button
+          onClick={() => void toggleSave()}
+          className={`flex-1 rounded-lg py-2 text-sm font-bold transition hover:bg-primarySoft ${
+            post.saved ? "text-primary" : "text-slate-500"
+          }`}
+        >
+          {saveBusy ? (
+            <LoaderCircle className="mr-2 inline h-4 w-4 animate-spin" />
+          ) : (
+            <Bookmark className={`mr-2 inline h-4 w-4 ${post.saved ? "fill-current" : ""}`} />
+          )}
+          {post.saved ? "Saved" : "Save"}
+        </button>
+      </div>
+      {showComments && (
+        <div className="border-t border-slate-100 p-5">
+          {post.comments.length === 0 && (
+            <p className="mb-3 text-sm text-slate-400">No comments yet. Start the conversation.</p>
+          )}
+          {post.comments.map((item) => (
+            <div key={item.id} className="mb-3 rounded-xl bg-slate-50 p-3 text-sm">
+              <strong>{item.author?.name || "Member"}</strong>
+              {item.created_at && (
+                <small className="ml-2 text-xs text-slate-400">{timeAgo(item.created_at)}</small>
+              )}
+              <p className="mt-1 whitespace-pre-wrap text-slate-600">{item.body}</p>
+            </div>
+          ))}
+          {userId ? (
+            <form onSubmit={addComment} className="flex gap-2">
+              <input
+                value={comment}
+                onChange={(event) => setComment(event.target.value)}
+                placeholder="Write a comment..."
+                className="min-w-0 flex-1 rounded-lg border border-slate-200 px-3 py-2 text-sm outline-none focus:border-primary"
+              />
+              <button
+                disabled={commentBusy || !comment.trim()}
+                className="flex h-10 w-10 items-center justify-center rounded-lg bg-primary text-white disabled:opacity-50"
+              >
+                {commentBusy ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
+              </button>
+            </form>
+          ) : (
+            <a href="/auth" className="block rounded-lg bg-slate-100 p-3 text-center text-sm font-bold text-primary">
+              Sign in to interact
+            </a>
+          )}
+        </div>
+      )}
+    </motion.article>
+  );
+}
+function Avatar({ author }: { author: Author | ProfileRow | null | undefined }) {
+  return (
+    <div className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-emerald-100 text-sm font-bold text-emerald-800">
+      {author?.avatar_url ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={author.avatar_url} alt="" className="h-full w-full object-cover" />
+      ) : (
+        author?.name?.slice(0, 1) || "?"
+      )}
+    </div>
+  );
+}
+
+function PostComposer({
+  user,
+  initialType,
+  onClose,
+  onCreated,
+}: {
+  user: ProfileRow;
+  initialType: PostType;
+  onClose: () => void;
+  onCreated: (post: Post) => void;
+}) {
+  const [postType, setPostType] = useState<PostType>(initialType);
+  const [title, setTitle] = useState("");
+  const [body, setBody] = useState("");
+  const [price, setPrice] = useState("");
+  const [files, setFiles] = useState<File[]>([]);
+  const [progress, setProgress] = useState(0);
+  const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
+
+  function chooseFiles(event: ChangeEvent<HTMLInputElement>) {
+    const selected = Array.from(event.target.files || []);
+    if (selected.some((file) => file.size > 50 * 1024 * 1024)) {
+      setError("Each photo or video must be 50 MB or smaller.");
+      return;
+    }
+    setError("");
+    setFiles(selected);
+  }
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    setError("");
+    if (!body.trim() || (postType !== "post" && !title.trim())) {
+      setError("Add the content and a title for this post type.");
+      return;
+    }
+    if ((postType === "gig" || postType === "request") && price && Number(price) < 0) {
+      setError("Price cannot be negative.");
+      return;
+    }
+    setSaving(true);
+    setProgress(5);
+    try {
+      const media: MediaItem[] = [];
+      for (const [index, file] of files.entries()) {
+        const url = await uploadToCloudinary(file);
+        media.push({
+          url,
+          name: file.name,
+          type: file.type.startsWith("video/") ? "video" : "image",
+        });
+        setProgress(Math.round(((index + 1) / files.length) * 75));
+      }
+      const payload = await apiFetch<{ post?: unknown }>("/api/posts", {
+        method: "POST",
+        body: JSON.stringify({
+          post_type: postType,
+          title: title.trim() || null,
+          body: body.trim(),
+          price: price ? Number(price) : null,
+          media,
+        }),
+      });
+      setProgress(100);
+      const created = payload.post ? normalizePost(payload.post) : null;
+      if (created && created.id) {
+        // Author may be unpopulated in the create response; fill from session profile.
+        if (!created.author.id) {
+          created.author = {
+            id: user.id,
+            name: user.name,
+            role: user.role,
+            avatar_url: user.avatar_url,
+            verified: user.verified,
+          };
+        }
+        onCreated(created);
+      } else {
+        setError("Your post was published, but the response was incomplete. Reload the feed to see it.");
+      }
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        setError("Your session has expired. Sign in again to publish.");
+      } else {
+        setError(errorMessage(err, "Your post could not be published. Please try again."));
+      }
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/60 p-0 sm:items-center sm:p-4">
+      <motion.form
+        initial={{ opacity: 0, y: 20 }}
+        animate={{ opacity: 1, y: 0 }}
+        onSubmit={submit}
+        className="max-h-[92vh] w-full max-w-xl overflow-auto rounded-t-2xl bg-white p-5 shadow-2xl sm:rounded-2xl sm:p-6"
+      >
+        <div className="flex items-center justify-between">
+          <div>
+            <p className="text-xs font-bold uppercase tracking-[.18em] text-emerald-700">Create</p>
+            <h2 className="font-display text-2xl font-bold">Share with the community</h2>
+          </div>
+          <button type="button" onClick={onClose} aria-label="Close">
+            <X className="h-5 w-5 text-slate-400" />
+          </button>
+        </div>
+        <div className="mt-5 flex gap-2 overflow-auto">
+          {(["post", "project", "gig", "request"] as PostType[]).map((type) => (
+            <button
+              type="button"
+              key={type}
+              onClick={() => setPostType(type)}
+              className={`shrink-0 rounded-lg px-3 py-2 text-xs font-bold ${
+                postType === type ? "bg-emerald-700 text-white" : "bg-slate-100 text-slate-500"
+              }`}
+            >
+              {typeLabels[type]}
+            </button>
+          ))}
+        </div>
+        {postType !== "post" && (
+          <input
+            value={title}
+            onChange={(event) => setTitle(event.target.value)}
+            placeholder={`${typeLabels[postType]} title`}
+            className="mt-5 w-full rounded-xl border border-slate-200 px-4 py-3 text-sm outline-none focus:border-emerald-600"
+          />
+        )}
+        {(postType === "gig" || postType === "request") && (
+          <input
+            type="number"
+            min="0"
+            value={price}
+            onChange={(event) => setPrice(event.target.value)}
+            placeholder={postType === "gig" ? "Starting price (USD)" : "Budget (USD, optional)"}
+            className="mt-3 w-full rounded-xl border border-slate-200 px-4 py-3 text-sm outline-none focus:border-emerald-600"
+          />
+        )}
+        <textarea
+          required
+          value={body}
+          onChange={(event) => setBody(event.target.value)}
+          placeholder={
+            postType === "request"
+              ? "What help do you need?"
+              : postType === "gig"
+                ? "Describe your service, what is included, and your delivery time..."
+                : "What are you building, learning, or offering?"
+          }
+          className="mt-4 min-h-36 w-full resize-none rounded-xl border border-slate-200 p-4 text-sm leading-6 outline-none focus:border-emerald-600"
+        />
+        <label className="mt-4 flex cursor-pointer items-center justify-center gap-2 rounded-xl border border-dashed border-emerald-300 bg-emerald-50 p-4 text-sm font-bold text-emerald-800">
+          <Upload className="h-4 w-4" /> Add photos or videos
+          <input type="file" multiple accept="image/*,video/*" onChange={chooseFiles} className="hidden" />
+        </label>
+        {files.length > 0 && (
+          <div className="mt-3 flex flex-wrap gap-2">
+            {files.map((file) => (
+              <span key={`${file.name}-${file.size}`} className="rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-600">
+                {file.type.startsWith("video/") ? (
+                  <Video className="mr-1 inline h-3 w-3" />
+                ) : (
+                  <ImagePlus className="mr-1 inline h-3 w-3" />
+                )}
+                {file.name}
+              </span>
+            ))}
+          </div>
+        )}
+        {saving && (
+          <div className="mt-4">
+            <div className="mb-1 flex justify-between text-xs font-bold text-slate-500">
+              <span>{files.length ? "Uploading" : "Publishing"}</span>
+              <span>{progress}%</span>
+            </div>
+            <div className="h-2 overflow-hidden rounded-full bg-slate-100">
+              <motion.div animate={{ width: `${progress}%` }} className="h-full bg-emerald-600" />
+            </div>
+          </div>
+        )}
+        {error && <p className="mt-3 rounded-lg bg-red-50 p-3 text-sm font-semibold text-red-700">{error}</p>}
+        <button
+          disabled={saving}
+          className="mt-5 flex w-full items-center justify-center gap-2 rounded-xl bg-slate-900 py-3.5 text-sm font-bold text-white transition hover:bg-emerald-800 disabled:opacity-60"
+        >
+          {saving ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />} Publish
+        </button>
+      </motion.form>
+    </div>
+  );
 }
