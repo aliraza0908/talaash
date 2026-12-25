@@ -25,6 +25,8 @@ export default function ProfilePage({ viewedUserId }: { viewedUserId?: string } 
   const [uploading, setUploading] = useState(false);
   const [cardFile, setCardFile] = useState<File | null>(null);
   const [cardBusy, setCardBusy] = useState(false);
+  const [followState, setFollowState] = useState<{ follower_count: number; is_following: boolean; followers: { id: string; name: string; role: string; avatar_url: string | null; institute: string | null; company_name: string | null; city: string | null }[] } | null>(null);
+  const [followBusy, setFollowBusy] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const isOwn = ownUserId !== null && ownUserId === profileId;
 
@@ -64,6 +66,10 @@ export default function ProfilePage({ viewedUserId }: { viewedUserId?: string } 
       const postsPayload = await postsResponse.json().catch(() => ({}));
       if (postsResponse.ok) setItems((postsPayload.posts || []).map((post: Record<string, unknown>) => ({ id: String(post.id ?? post._id), post_type: String(post.post_type ?? post.postType ?? "post"), title: (post.title as string) || null, body: String(post.body || ""), price: (post.price as number) ?? null, created_at: String(post.created_at ?? post.createdAt ?? "") })));
       else setError(postsPayload.error || "Posts could not be loaded.");
+      try {
+        const followResponse = await fetchWithTimeout(`/api/follows?user=${targetId}`);
+        if (followResponse.ok) setFollowState(await followResponse.json());
+      } catch { /* follower count is extra, page still works */ }
       setLoading(false);
     }
     void load();
@@ -93,6 +99,25 @@ export default function ProfilePage({ viewedUserId }: { viewedUserId?: string } 
     const payload = await response.json().catch(() => ({}));
     if (!response.ok) setError(payload.error || "Connection request failed.");
     else setConnectionStatus("Requested");
+  }
+
+  async function toggleFollow() {
+    if (!profileId || followBusy) return;
+    setFollowBusy(true); setError("");
+    const following = Boolean(followState?.is_following);
+    const response = await fetchWithTimeout(
+      following ? `/api/follows?user=${profileId}` : "/api/follows",
+      following
+        ? { method: "DELETE" }
+        : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ user_id: profileId }) },
+    );
+    const payload = await response.json().catch(() => ({}));
+    setFollowBusy(false);
+    if (!response.ok) setError(payload.error || "Follow could not be updated.");
+    else {
+      setFollowState(payload);
+      setNotice(payload.is_following ? "Following. New posts from this client will notify you." : "Unfollowed.");
+    }
   }
 
   async function saveProfile(event: FormEvent<HTMLFormElement>) {
@@ -172,8 +197,8 @@ export default function ProfilePage({ viewedUserId }: { viewedUserId?: string } 
         {isOwn && <button type="button" aria-label="Change profile picture" disabled={uploading} onClick={() => fileRef.current?.click()} className="absolute -bottom-2 -right-2 flex h-9 w-9 items-center justify-center rounded-full bg-[#d6cba3] text-[#302b36] shadow transition hover:scale-105 disabled:opacity-60">{uploading ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Camera className="h-4 w-4" />}</button>}
         <input ref={fileRef} type="file" accept="image/jpeg,image/png,image/webp" className="hidden" onChange={(event) => { const file = event.target.files?.[0]; if (file) void uploadAvatar(file); event.target.value = ""; }} />
       </div>
-      <div><h1 className="text-4xl font-normal">{profile?.name || "Your profile"}</h1><p className="mt-2 text-sm text-[#c5bfca]">{profile?.role || "Member"}{profile?.role === "Client" ? `${profile.company_name ? ` · ${profile.company_name}` : ""}${profile.company_type ? ` · ${profile.company_type}` : ""}${profile.industry ? ` · ${profile.industry}` : ""}` : `${profile?.degree ? ` · ${profile.degree.replace("Other: ", "")}` : ""}${profile?.semester ? ` · ${profile.semester} semester` : ""}${profile?.institute ? ` · ${profile.institute.replace("Other: ", "")}` : ""}`}{profile?.city ? ` · ${profile.city}` : ""}</p>{profile?.verification_badge && <p className="mt-2 inline-flex rounded-full bg-emerald-100 px-3 py-1 text-xs font-bold text-emerald-800">✓ {profile.verification_badge}</p>}{profile?.work_wanted && <p className="mt-2 max-w-md text-sm leading-6 text-[#e6e0ea]">Looking for: {profile.work_wanted}</p>}{(profile?.description || profile?.bio) && <p className="mt-3 max-w-md text-sm leading-6 text-[#e6e0ea]">{profile.description || profile.bio}</p>}{profile?.skills && profile.skills.length > 0 && <div className="mt-3 flex flex-wrap gap-2">{profile.skills.map((skill) => <span key={skill} className="rounded-full bg-white/10 px-3 py-1 text-xs font-semibold">{skill}</span>)}</div>}</div>
-    </div>{!isOwn && profileId && <div className="flex shrink-0 gap-2"><button onClick={() => void connect()} disabled={connectionStatus !== null} className="rounded-lg bg-[#d6cba3] px-3 py-2 text-xs font-bold text-[#302b36] disabled:opacity-60"><UserPlus className="mr-1 inline h-3.5 w-3.5" />{connectionStatus || "Connect"}</button><a href={`/messages?to=${profileId}`} className="rounded-lg bg-white/10 px-3 py-2 text-xs font-bold text-white"><MessageCircle className="mr-1 inline h-3.5 w-3.5" />Message</a></div>}</div></section>
+      <div><h1 className="text-4xl font-normal">{(profile?.role === "Client" && profile?.company_name) || profile?.name || "Your profile"}</h1>{profile?.role === "Client" && profile?.company_name && <p className="mt-1 text-sm font-semibold text-[#d6cba3]">{profile.name}</p>}<p className="mt-2 text-sm text-[#c5bfca]">{profile?.role || "Member"}{profile?.role === "Client" ? `${profile.company_name ? ` · ${profile.company_name}` : ""}${profile.company_type ? ` · ${profile.company_type}` : ""}${profile.industry ? ` · ${profile.industry}` : ""}` : `${profile?.degree ? ` · ${profile.degree.replace("Other: ", "")}` : ""}${profile?.semester ? ` · ${profile.semester} semester` : ""}${profile?.institute ? ` · ${profile.institute.replace("Other: ", "")}` : ""}`}{profile?.city ? ` · ${profile.city}` : ""}</p>{profile?.verification_badge && <p className="mt-2 inline-flex rounded-full bg-emerald-100 px-3 py-1 text-xs font-bold text-emerald-800">✓ {profile.verification_badge}</p>}{profile?.role === "Client" && followState && <p className="mt-2 text-sm font-bold text-white">{followState.follower_count.toLocaleString()} follower{followState.follower_count === 1 ? "" : "s"}</p>}{profile?.work_wanted && <p className="mt-2 max-w-md text-sm leading-6 text-[#e6e0ea]">Looking for: {profile.work_wanted}</p>}{(profile?.description || profile?.bio) && <p className="mt-3 max-w-md text-sm leading-6 text-[#e6e0ea]">{profile.description || profile.bio}</p>}{profile?.skills && profile.skills.length > 0 && <div className="mt-3 flex flex-wrap gap-2">{profile.skills.map((skill) => <span key={skill} className="rounded-full bg-white/10 px-3 py-1 text-xs font-semibold">{skill}</span>)}</div>}</div>
+    </div>{!isOwn && profileId && <div className="flex shrink-0 flex-wrap gap-2">{profile?.role === "Client" && <button onClick={() => void toggleFollow()} disabled={followBusy} className={`rounded-lg px-3 py-2 text-xs font-bold disabled:opacity-60 ${followState?.is_following ? "bg-white/20 text-white" : "bg-white text-[#302b36]"}`}>{followBusy ? "..." : followState?.is_following ? "Following" : "Follow"}</button>}<button onClick={() => void connect()} disabled={connectionStatus !== null} className="rounded-lg bg-[#d6cba3] px-3 py-2 text-xs font-bold text-[#302b36] disabled:opacity-60"><UserPlus className="mr-1 inline h-3.5 w-3.5" />{connectionStatus || "Connect"}</button><a href={`/messages?to=${profileId}`} className="rounded-lg bg-white/10 px-3 py-2 text-xs font-bold text-white"><MessageCircle className="mr-1 inline h-3.5 w-3.5" />Message</a></div>}</div></section>
 
     {error && <p className="mt-5 rounded-xl border border-red-200 bg-red-50 p-4 text-sm font-semibold text-red-700">{error}</p>}
     {notice && <p className="mt-5 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm font-semibold text-emerald-800">{notice}</p>}
@@ -198,8 +223,9 @@ export default function ProfilePage({ viewedUserId }: { viewedUserId?: string } 
       <button disabled={saving} className="mt-5 flex items-center gap-2 rounded-xl bg-[#756548] px-5 py-3 text-sm font-bold text-white transition hover:bg-[#5f5238] disabled:opacity-60">{saving ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />} Save profile</button>
     </form>}
 
-    <h2 className="mt-8 font-display text-xl font-bold">{isOwn ? "Your posts, gigs and requests" : "Shared work"}</h2>
-    <div className="mt-4 space-y-3">{items.length === 0 ? <div className="rounded-2xl border border-[#deddd8] bg-white p-10 text-center"><p className="text-xl">{isOwn ? "Your work will appear here." : "This profile has no shared work yet."}</p><a href="/feed" className="mt-4 inline-block rounded-lg bg-[#756548] px-4 py-2 text-sm font-bold text-white">Back to feed</a></div> : items.map((item) => <article key={item.id} className="rounded-2xl border border-[#deddd8] bg-white p-5 shadow-sm"><div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wide text-[#756548]">{item.post_type === "gig" ? <BriefcaseBusiness className="h-4 w-4" /> : <FileText className="h-4 w-4" />}{item.post_type}</div>{item.title && <h3 className="mt-3 text-xl font-bold">{item.title}</h3>}<p className="mt-2 whitespace-pre-wrap text-sm leading-6 text-[#77747b]">{item.body}</p>{item.price !== null && <strong className="mt-4 block text-[#756548]">${item.price}</strong>}<p className="mt-4 text-xs text-[#9b989e]">{new Date(item.created_at).toLocaleDateString()}</p></article>)}</div>
+    {profile?.role === "Client" && followState && followState.followers.length > 0 && <section className="mt-6 rounded-2xl border border-[#deddd8] bg-white p-5 shadow-sm"><h2 className="font-display text-xl font-bold">Followers</h2><div className="mt-3 flex flex-wrap gap-2">{followState.followers.map((follower) => <a key={follower.id} href={`/u/${follower.id}`} className="flex items-center gap-2 rounded-full bg-[#f4f3ec] py-1 pl-1 pr-3 text-xs font-bold hover:underline"><span className="flex h-6 w-6 items-center justify-center overflow-hidden rounded-full bg-[#eff0df] text-[#756548]">{follower.avatar_url ? <img src={sizedImage(follower.avatar_url, 48)} width={24} height={24} loading="lazy" alt="" className="h-full w-full object-cover" /> : follower.name.slice(0, 1)}</span>{follower.name}<span className="font-normal text-[#8b8890]">{follower.role}</span></a>)}</div></section>}
+    <h2 className="mt-8 font-display text-xl font-bold">{isOwn ? "Your posts, gigs and requests" : profile?.role === "Client" ? "Posts, gigs and projects" : "Shared work"}</h2>
+    <div className="mt-4 space-y-3">{items.length === 0 ? <div className="rounded-2xl border border-[#deddd8] bg-white p-10 text-center"><p className="text-xl">{isOwn ? "Your work will appear here." : "This profile has no shared work yet."}</p><a href="/feed" className="mt-4 inline-block rounded-lg bg-[#756548] px-4 py-2 text-sm font-bold text-white">Back to feed</a></div> : items.map((item) => <article key={item.id} id={`post-${item.id}`} className="scroll-mt-24 rounded-2xl border border-[#deddd8] bg-white p-5 shadow-sm"><div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wide text-[#756548]">{item.post_type === "gig" ? <BriefcaseBusiness className="h-4 w-4" /> : <FileText className="h-4 w-4" />}{item.post_type}</div>{item.title && <h3 className="mt-3 text-xl font-bold">{item.title}</h3>}<p className="mt-2 whitespace-pre-wrap text-sm leading-6 text-[#77747b]">{item.body}</p>{item.price !== null && <strong className="mt-4 block text-[#756548]">${item.price}</strong>}<p className="mt-4 text-xs text-[#9b989e]">{new Date(item.created_at).toLocaleDateString()}</p></article>)}</div>
   </div></main></AppShell>;
 }
 function State({ text }: { text: string }) { return <main className="flex min-h-screen items-center justify-center bg-slate-100 p-6"><div className="text-center text-sm font-semibold text-slate-500"><LoaderCircle className="mx-auto mb-4 h-6 w-6 animate-spin text-emerald-700" />{text}</div></main>; }

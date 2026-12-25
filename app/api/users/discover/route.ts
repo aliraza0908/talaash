@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { connectDb } from "@/lib/server/db";
-import { Connection, User } from "@/lib/server/models";
+import { Connection, Follow, User } from "@/lib/server/models";
 import { getAuthUser, serverError, unauthorized } from "@/lib/server/http";
 
 type ConnectionStatus = "none" | "pending_sent" | "pending_received" | "accepted";
@@ -23,6 +23,16 @@ export async function GET() {
       .sort({ createdAt: -1 })
       .limit(50)
       .lean();
+
+    const [followRows, myFollows] = await Promise.all([
+      Follow.aggregate([
+        { $match: { followingId: { $in: users.map((u: Record<string, unknown>) => u._id) } } },
+        { $group: { _id: "$followingId", count: { $sum: 1 } } },
+      ]),
+      Follow.find({ followerId: me.id }).select("followingId").lean(),
+    ]);
+    const followerCounts = new Map(followRows.map((r: Record<string, unknown>) => [String(r._id), Number(r.count) || 0]));
+    const followingIds = new Set(myFollows.map((r: { followingId: unknown }) => String(r.followingId)));
 
     const connections = await Connection.find({
       $or: [{ requesterId: me.id }, { receiverId: me.id }],
@@ -62,6 +72,8 @@ export async function GET() {
           industry: user.industry || null,
           city: user.city || null,
           skills: user.skills || [],
+          follower_count: followerCounts.get(String(user._id)) || 0,
+          is_following: followingIds.has(String(user._id)),
           connection_status: status,
           connection_id: status === "none" ? null : relation?.id || null,
         };

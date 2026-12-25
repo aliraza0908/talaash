@@ -1,4 +1,5 @@
-import { Notification } from "./models";
+import { Follow, Notification, User } from "./models";
+import { sendEmail } from "./email";
 
 /**
  * Create an in-app notification. Never throws: a failed notification must not
@@ -23,5 +24,86 @@ export async function notify(
     });
   } catch (error) {
     console.error("[notify] failed to create notification", error);
+  }
+}
+
+function escapeHtml(value: string) {
+  return value.replace(/[&<>"']/g, (ch) =>
+    ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch] as string),
+  );
+}
+
+/**
+ * A Client published something: notify every follower in-app and by
+ * email. Never throws — publishing must not fail because a
+ * notification or an email did. Assumes connectDb() already ran.
+ */
+export async function notifyFollowersOfClientPost(opts: {
+  clientId: string;
+  clientLabel: string;
+  postType: string;
+  title: string;
+  link: string;
+}) {
+  try {
+    const follows = await Follow.find({ followingId: opts.clientId })
+      .select("followerId")
+      .lean();
+    const followerIds = follows
+      .map((row: { followerId: unknown }) => String(row.followerId))
+      .filter((id: string) => id && id !== opts.clientId);
+    if (followerIds.length === 0) return { notified: 0, emailed: 0 };
+
+    const kind =
+      opts.postType === "gig"
+        ? "a new gig"
+        : opts.postType === "project"
+          ? "a new project"
+          : opts.postType === "request"
+            ? "a new request"
+            : "a new post";
+    const text = opts.title
+      ? `${opts.clientLabel} published ${kind}: ${opts.title}`
+      : `${opts.clientLabel} published ${kind}.`;
+
+    await Notification.insertMany(
+      followerIds.map((userId) => ({
+        userId,
+        actorId: opts.clientId,
+        type: "client_post",
+        text,
+        link: opts.link,
+      })),
+      { ordered: false },
+    ).catch((error) => console.error("[notify] follower insert failed", error));
+
+    // Email too, best-effort. Resend free tier is 100/day, so a very
+    // large follower list can outrun it; in-app is the reliable copy.
+    const followers = await User.find({
+      _id: { $in: followerIds },
+      emailVerified: { $ne: null },
+      banned: { $ne: true },
+    })
+      .select("email name")
+      .lean();
+    const site = (process.env.NEXT_PUBLIC_SITE_URL || "https://talaash.microx.tech").replace(/\/$/, "");
+    const results = await Promise.allSettled(
+      followers.map((follower: { email?: string }) =>
+        follower.email
+          ? sendEmail(
+              follower.email,
+              `${opts.clientLabel} published ${kind} on Talaash`,
+              `<div style="font-family:sans-serif"><h2>${escapeHtml(opts.clientLabel)} published ${kind}</h2>${opts.title ? `<p><strong>${escapeHtml(opts.title)}</strong></p>` : ""}<p>You follow this client on Talaash, so here is the update first.</p><p><a href="${site}${opts.link}">Open it on Talaash</a></p></div>`,
+            )
+          : Promise.resolve({ sent: false }),
+      ),
+    );
+    const emailed = results.filter(
+      (r) => r.status === "fulfilled" && (r.value as { sent?: boolean })?.sent,
+    ).length;
+    return { notified: followerIds.length, emailed };
+  } catch (error) {
+    console.error("[notify] notifyFollowersOfClientPost failed", error);
+    return { notified: 0, emailed: 0 };
   }
 }

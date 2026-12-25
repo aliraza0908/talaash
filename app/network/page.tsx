@@ -146,6 +146,33 @@ export default function NetworkPage() {
     }
   }
 
+  async function toggleFollow(person: Person) {
+    if (busyId) return;
+    setBusyId(`follow-${person.id}`);
+    try {
+      const result = await apiFetch<{ follower_count?: number; is_following?: boolean }>(
+        person.is_following ? `/api/follows?user=${person.id}` : "/api/follows",
+        person.is_following
+          ? { method: "DELETE" }
+          : { method: "POST", body: JSON.stringify({ user_id: person.id }) },
+      );
+      setPeople((current) =>
+        current.map((item) =>
+          item.id === person.id
+            ? { ...item, is_following: Boolean(result.is_following), follower_count: result.follower_count ?? item.follower_count }
+            : item,
+        ),
+      );
+      setNotice(result.is_following ? `Following ${person.company_name || person.name}. New posts will notify you.` : `Unfollowed ${person.company_name || person.name}.`);
+      setError("");
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) setSignedOut(true);
+      setError(err instanceof Error ? err.message : "Follow could not be updated.");
+    } finally {
+      setBusyId(null);
+    }
+  }
+
   async function updateConnection(id: string, status: "accepted" | "declined") {
     if (busyId) return;
     setBusyId(id);
@@ -183,7 +210,7 @@ export default function NetworkPage() {
     (person) =>
       (roleFilter === "All" || person.role === roleFilter) &&
       (!term ||
-      `${person.name} ${person.role} ${person.institute || ""} ${person.city || ""} ${(person.skills || []).join(" ")}`
+      `${person.name} ${person.role} ${person.company_name || ""} ${person.industry || ""} ${person.institute || ""} ${person.city || ""} ${(person.skills || []).join(" ")}`
         .toLowerCase()
         .includes(term))
   );
@@ -312,6 +339,16 @@ export default function NetworkPage() {
                 const connectionId = person.connection_id || known?.id;
                 return (
                   <PersonCard key={person.id} person={person}>
+                    <div className="flex shrink-0 flex-col items-end gap-2">
+                    {person.role === "Client" && (
+                      <button
+                        disabled={busyId === `follow-${person.id}`}
+                        onClick={() => void toggleFollow(person)}
+                        className={`rounded-lg px-3 py-2 text-xs font-bold disabled:opacity-60 ${person.is_following ? "bg-[#eff0df] text-[#756548]" : "bg-[#302b36] text-white"}`}
+                      >
+                        {busyId === `follow-${person.id}` ? "..." : person.is_following ? "Following" : "Follow"}
+                      </button>
+                    )}
                     {isAccepted ? (
                       <div className="flex shrink-0 flex-col items-end gap-2">
                         <span className="rounded-lg bg-[#eff0df] px-3 py-2 text-xs font-bold text-[#756548]">
@@ -356,6 +393,7 @@ export default function NetworkPage() {
                         {busyId === person.id ? "Sending..." : "Connect"}
                       </button>
                     )}
+                    </div>
                   </PersonCard>
                 );
               })}
@@ -429,7 +467,7 @@ function PersonCard({ person, children }: { person: Person | null | undefined; c
         <h2 className="truncate font-bold">
           {person?.id ? (
             <Link href={`/u/${person.id}`} className="hover:underline">
-              {person.name || "Talaash member"}
+              {(person.role === "Client" && person.company_name) || person.name || "Talaash member"}
             </Link>
           ) : (
             person?.name || "Talaash member"
@@ -437,6 +475,11 @@ function PersonCard({ person, children }: { person: Person | null | undefined; c
           {person?.verified ? " ✓" : ""}
         </h2>
         <p className="truncate text-xs text-[#8b8890]">{subtitle || "Community member"}</p>
+        {person?.role === "Client" && (
+          <p className="mt-1 text-xs font-semibold text-[#756548]">
+            {(person.follower_count || 0).toLocaleString()} follower{(person.follower_count || 0) === 1 ? "" : "s"}
+          </p>
+        )}
         {person?.skills && person.skills.length > 0 && (
           <p className="mt-1 truncate text-xs text-[#8b8890]">{person.skills.slice(0, 3).join(", ")}</p>
         )}

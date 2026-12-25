@@ -12,6 +12,33 @@ const userSchema = new Schema({
   semester: { type: String, maxlength: LIMITS.semester },
   city: { type: String, maxlength: LIMITS.city },
   skills: { type: [{ type: String, maxlength: LIMITS.skill }], default: [] },
+  // Student CV fields. CGPA is optional and self-reported.
+  cgpa: { type: Number, min: 0, max: 4, default: null },
+  projects: {
+    type: [{
+      title: { type: String, required: true, maxlength: LIMITS.projectTitle },
+      description: { type: String, required: true, maxlength: LIMITS.projectDescription },
+      link: { type: String, maxlength: LIMITS.projectLink },
+    }],
+    default: [],
+  },
+  internships: {
+    type: [{
+      organization: { type: String, required: true, maxlength: LIMITS.internshipOrganization },
+      role: { type: String, required: true, maxlength: LIMITS.internshipRole },
+      duration: { type: String, required: true, maxlength: LIMITS.internshipDuration },
+    }],
+    default: [],
+  },
+  // People under a company: a student links their profile to a company
+  // page (a Client account) with their role there. Self-declared.
+  affiliations: {
+    type: [{
+      companyId: { type: Schema.Types.ObjectId, ref: "User", required: true, index: true },
+      role: { type: String, required: true, maxlength: LIMITS.affiliationRole },
+    }],
+    default: [],
+  },
   bio: { type: String, maxlength: LIMITS.bio },
   workWanted: { type: String, maxlength: LIMITS.workWanted },
   companyName: { type: String, maxlength: LIMITS.companyName },
@@ -31,9 +58,15 @@ const userSchema = new Schema({
   studentCardReviewedAt: { type: Date, default: null },
   studentCardRejectionReason: { type: String, maxlength: 500 },
   banned: { type: Boolean, default: false },
+  gender: { type: String, enum: ["female", "male", "other", null], default: null },
+  cgpa: { type: Number, min: 0, max: 4, default: null },
+  province: { type: String, maxlength: 60 },
 }, { timestamps: true });
 
 userSchema.index({ institute: 1, rollNumber: 1 });
+userSchema.index({ skills: 1 });
+userSchema.index({ city: 1 });
+userSchema.index({ "affiliations.companyId": 1 });
 
 const otpSchema = new Schema({
   email: { type: String, required: true, lowercase: true, index: true },
@@ -49,6 +82,8 @@ const postSchema = new Schema({
   title: { type: String, maxlength: LIMITS.postTitle },
   body: { type: String, required: true, maxlength: LIMITS.postBody },
   price: { type: Number, min: 0, max: LIMITS.priceMax },
+  // Skills this gig/project/request needs; drives the skill-matched feed.
+  skills: { type: [{ type: String, maxlength: LIMITS.skill }], default: [] },
   media: { type: [{ url: { type: String, maxlength: LIMITS.mediaUrl }, type: { type: String, maxlength: LIMITS.mediaType }, name: { type: String, maxlength: LIMITS.mediaName } }], default: [] },
   likes: [{ type: Schema.Types.ObjectId, ref: "User" }],
   comments: [{ authorId: { type: Schema.Types.ObjectId, ref: "User" }, body: { type: String, maxlength: LIMITS.comment }, createdAt: { type: Date, default: Date.now } }],
@@ -84,6 +119,13 @@ const notificationSchema = new Schema({
   type: String, text: String, link: String, read: { type: Boolean, default: false },
 }, { timestamps: true });
 
+const followSchema = new Schema({
+  followerId: { type: Schema.Types.ObjectId, ref: "User", required: true, index: true },
+  // The followed account is a Client page.
+  followingId: { type: Schema.Types.ObjectId, ref: "User", required: true, index: true },
+}, { timestamps: true });
+followSchema.index({ followerId: 1, followingId: 1 }, { unique: true });
+
 const savedPostSchema = new Schema({
   userId: { type: Schema.Types.ObjectId, ref: "User", required: true, index: true },
   postId: { type: Schema.Types.ObjectId, ref: "Post", required: true },
@@ -107,6 +149,18 @@ const escrowSchema = new Schema({
   adminNote: { type: String, maxlength: 500 },
 }, { timestamps: true });
 
+// One-click apply: a student applies to a gig/project/request with their
+// profile as the CV. The snapshot freezes the profile at apply time, so
+// the owner sees exactly what was sent even if the profile changes later.
+const applicationSchema = new Schema({
+  postId: { type: Schema.Types.ObjectId, ref: "Post", required: true, index: true },
+  applicantId: { type: Schema.Types.ObjectId, ref: "User", required: true, index: true },
+  ownerId: { type: Schema.Types.ObjectId, ref: "User", required: true, index: true },
+  status: { type: String, enum: ["submitted"], default: "submitted" },
+  snapshot: { type: Schema.Types.Mixed, default: {} },
+}, { timestamps: true });
+applicationSchema.index({ postId: 1, applicantId: 1 }, { unique: true });
+
 export const User = models.User || model("User", userSchema);
 export const OtpCode = models.OtpCode || model("OtpCode", otpSchema);
 export const Post = models.Post || model("Post", postSchema);
@@ -114,5 +168,52 @@ export const Connection = models.Connection || model("Connection", connectionSch
 export const Conversation = models.Conversation || model("Conversation", conversationSchema);
 export const Message = models.Message || model("Message", messageSchema);
 export const Notification = models.Notification || model("Notification", notificationSchema);
+export const Follow = models.Follow || model("Follow", followSchema);
 export const SavedPost = models.SavedPost || model("SavedPost", savedPostSchema);
 export const EscrowOrder = models.EscrowOrder || model("EscrowOrder", escrowSchema);
+export const Application = models.Application || model("Application", applicationSchema);
+
+const opportunitySchema = new Schema({
+  posterId: { type: Schema.Types.ObjectId, ref: "User", required: true, index: true },
+  type: { type: String, enum: ["scholarship", "internship", "job", "gig"], required: true, index: true },
+  title: { type: String, required: true, maxlength: 120 },
+  description: { type: String, required: true, maxlength: 3000 },
+  organization: { type: String, maxlength: 120 },
+  deadline: { type: Date, required: true, index: true },
+  feePkr: { type: Number, default: 0, min: 0, max: LIMITS.priceMax },
+  stipendPkr: { type: Number, min: 0, max: LIMITS.priceMax },
+  externalUrl: { type: String, maxlength: 500 },
+  sourceUrl: { type: String, maxlength: 500 },
+  verifiedAt: { type: Date, default: null },
+  status: { type: String, enum: ["pending", "approved", "rejected", "removed"], default: "pending", index: true },
+  rejectionReason: { type: String, maxlength: 500 },
+  eligibility: {
+    gender: { type: String, enum: ["all", "female", "male"], default: "all" },
+    province: { type: String, maxlength: 60 },
+    city: { type: String, maxlength: 80 },
+    minCgpa: { type: Number, min: 0, max: 4 },
+    degree: { type: String, maxlength: 60 },
+    minSemester: { type: Number, min: 1, max: 12 },
+    maxSemester: { type: Number, min: 1, max: 12 },
+  },
+}, { timestamps: true });
+opportunitySchema.index({ status: 1, deadline: 1 });
+
+const oppApplicationSchema = new Schema({
+  opportunityId: { type: Schema.Types.ObjectId, ref: "Opportunity", required: true, index: true },
+  applicantId: { type: Schema.Types.ObjectId, ref: "User", required: true, index: true },
+  coverNote: { type: String, maxlength: 1000 },
+  status: { type: String, enum: ["applied", "shortlisted", "rejected", "accepted", "withdrawn"], default: "applied", index: true },
+}, { timestamps: true });
+oppApplicationSchema.index({ opportunityId: 1, applicantId: 1 }, { unique: true });
+
+const oppReportSchema = new Schema({
+  opportunityId: { type: Schema.Types.ObjectId, ref: "Opportunity", required: true, index: true },
+  reporterId: { type: Schema.Types.ObjectId, ref: "User", required: true },
+  reason: { type: String, required: true, maxlength: 500 },
+  status: { type: String, enum: ["open", "resolved"], default: "open", index: true },
+}, { timestamps: true });
+
+export const Opportunity = models.Opportunity || model("Opportunity", opportunitySchema);
+export const OpportunityApplication = models.OpportunityApplication || model("OpportunityApplication", oppApplicationSchema);
+export const OpportunityReport = models.OpportunityReport || model("OpportunityReport", oppReportSchema);

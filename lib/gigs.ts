@@ -10,6 +10,7 @@ export type Author = {
   id: string;
   name: string;
   role: string;
+  company_name?: string | null;
   avatar_url: string | null;
   verified?: boolean;
 };
@@ -30,6 +31,11 @@ export type ApiPost = {
   likes: string[];
   likers?: { id: string; name: string; avatar_url?: string | null }[];
   comments: PostComment[];
+  skills: string[];
+  matched_skills: string[];
+  match_reason: string | null;
+  applied: boolean;
+  application_count: number;
   created_at: string;
   saved: boolean;
 };
@@ -38,11 +44,16 @@ export type GigPost = ApiPost;
 
 export type Person = Author & {
   institute?: string | null;
+  degree?: string | null;
+  semester?: string | null;
+  cgpa?: number | null;
   company_name?: string | null;
   company_type?: string | null;
   industry?: string | null;
   city?: string | null;
   skills?: string[];
+  follower_count?: number;
+  is_following?: boolean;
   connection_status?: string | null;
   connection_id?: string | null;
 };
@@ -93,6 +104,7 @@ export function normalizeAuthor(raw: unknown): Author {
     id: String(r.id ?? r._id ?? ""),
     name: strOrNull(r.name) || "Talaash member",
     role: strOrNull(r.role) || "Member",
+    company_name: strOrNull(r.company_name ?? r.companyName),
     avatar_url: strOrNull(r.avatar_url ?? r.avatarUrl),
     verified: Boolean(r.verified),
   };
@@ -103,11 +115,16 @@ export function normalizePerson(raw: unknown): Person {
   return {
     ...normalizeAuthor(raw),
     institute: strOrNull(r.institute),
+    degree: strOrNull(r.degree),
+    semester: strOrNull(r.semester),
+    cgpa: typeof r.cgpa === "number" ? r.cgpa : null,
     company_name: strOrNull(r.company_name ?? r.companyName),
     company_type: strOrNull(r.company_type ?? r.companyType),
     industry: strOrNull(r.industry),
     city: strOrNull(r.city),
     skills: Array.isArray(r.skills) ? (r.skills as string[]) : [],
+    follower_count: typeof r.follower_count === "number" ? r.follower_count : 0,
+    is_following: Boolean(r.is_following),
     connection_status: strOrNull(r.connection_status ?? r.connectionStatus),
     connection_id: strOrNull(r.connection_id ?? r.connectionId),
   };
@@ -162,6 +179,11 @@ export function normalizePost(raw: unknown): ApiPost {
       .map((like) => ({ id: String(rec(like).id ?? ""), name: String(rec(like).name ?? "Member"), avatar_url: strOrNull(rec(like).avatar_url ?? rec(like).avatarUrl) }))
       .filter((like) => like.id),
     comments: comments.map(normalizeComment),
+    skills: Array.isArray(r.skills) ? (r.skills as string[]) : [],
+    matched_skills: Array.isArray(r.matched_skills) ? (r.matched_skills as string[]) : [],
+    match_reason: strOrNull(r.match_reason),
+    applied: Boolean(r.applied),
+    application_count: typeof r.application_count === "number" ? r.application_count : 0,
     created_at: String(r.created_at ?? r.createdAt ?? ""),
     saved: Boolean(r.saved),
   };
