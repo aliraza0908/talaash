@@ -128,6 +128,7 @@ export async function POST(request: Request) {
         "message",
         `${actor?.name || "Someone"} sent you a message.`,
         "/messages",
+        me.id,
       );
     }
 

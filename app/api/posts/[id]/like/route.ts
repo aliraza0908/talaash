@@ -28,6 +28,7 @@ export async function POST(_request: Request, { params }: { params: { id: string
         "like",
         `${actor?.name || "Someone"} liked your post.`,
         "/feed",
+        me.id,
       );
     }
 

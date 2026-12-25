@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { connectDb } from "@/lib/server/db";
-import { Post, SavedPost, User } from "@/lib/server/models";
+import { Connection, Post, SavedPost, User } from "@/lib/server/models";
 import { getAuthUser, serverError } from "@/lib/server/http";
 import { escapeRegex, serializePost } from "@/lib/server/serialize";
 import { LIMITS } from "@/lib/limits";
@@ -21,9 +21,9 @@ export async function GET(request: Request) {
     const people = await User.find({
       emailVerified: { $ne: null },
       banned: { $ne: true },
-      $or: [{ name: pattern }, { institute: pattern }, { skills: pattern }],
+      $or: [{ name: pattern }, { institute: pattern }, { skills: pattern }, { companyName: pattern }, { industry: pattern }, { city: pattern }],
     })
-      .select("name role avatarUrl verified institute skills")
+      .select("name role avatarUrl verified institute skills companyName companyType industry city")
       .sort({ createdAt: -1 })
       .limit(20)
       .lean();
@@ -33,7 +33,7 @@ export async function GET(request: Request) {
       .limit(20)
       .populate("authorId", "name role avatarUrl verified")
       .populate("comments.authorId", "name role avatarUrl")
-      .populate("likes", "name")
+      .populate("likes", "name avatarUrl")
       .lean();
 
     let saved = new Set<string>();
@@ -45,6 +45,29 @@ export async function GET(request: Request) {
       saved = new Set(rows.map((row: { postId: unknown }) => String(row.postId)));
     }
 
+    const connectionByOther = new Map<string, string>();
+    if (me) {
+      const connections = await Connection.find({
+        $or: [{ requesterId: me.id }, { receiverId: me.id }],
+      }).lean();
+      for (const connection of connections) {
+        const other =
+          String(connection.requesterId) === me.id
+            ? String(connection.receiverId)
+            : String(connection.requesterId);
+        connectionByOther.set(
+          other,
+          connection.status === "accepted"
+            ? "accepted"
+            : connection.status === "pending"
+              ? String(connection.requesterId) === me.id
+                ? "pending_sent"
+                : "pending_received"
+              : "none",
+        );
+      }
+    }
+
     return NextResponse.json({
       people: people.map((user: Record<string, unknown>) => ({
         id: String(user._id),
@@ -53,7 +76,12 @@ export async function GET(request: Request) {
         avatar_url: user.avatarUrl || null,
         verified: Boolean(user.verified),
         institute: user.institute || null,
+        company_name: user.companyName || null,
+        company_type: user.companyType || null,
+        industry: user.industry || null,
+        city: user.city || null,
         skills: user.skills || [],
+        connection_status: connectionByOther.get(String(user._id)) || "none",
       })),
       posts: posts.map((post: { _id: unknown }) =>
         serializePost(post, saved.has(String(post._id))),

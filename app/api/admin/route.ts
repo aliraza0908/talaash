@@ -41,7 +41,7 @@ export async function GET() {
         .limit(20)
         .populate("authorId", "name role avatarUrl verified")
         .populate("comments.authorId", "name role avatarUrl")
-      .populate("likes", "name")
+      .populate("likes", "name avatarUrl")
         .lean(),
       EscrowOrder.find({})
         .sort({ createdAt: -1 })

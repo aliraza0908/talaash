@@ -42,6 +42,7 @@ export async function POST(request: Request, { params }: { params: { id: string 
         "comment",
         `${actor?.name || "Someone"} commented on your post.`,
         "/feed",
+        me.id,
       );
     }
 

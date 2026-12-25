@@ -28,7 +28,7 @@ export type ApiPost = {
   price: number | null;
   media: MediaItem[];
   likes: string[];
-  likers?: { id: string; name: string }[];
+  likers?: { id: string; name: string; avatar_url?: string | null }[];
   comments: PostComment[];
   created_at: string;
   saved: boolean;
@@ -159,7 +159,7 @@ export function normalizePost(raw: unknown): ApiPost {
       )
       .filter(Boolean),
     likers: (Array.isArray(r.likers) ? r.likers : [])
-      .map((like) => ({ id: String(rec(like).id ?? ""), name: String(rec(like).name ?? "Member") }))
+      .map((like) => ({ id: String(rec(like).id ?? ""), name: String(rec(like).name ?? "Member"), avatar_url: strOrNull(rec(like).avatar_url ?? rec(like).avatarUrl) }))
       .filter((like) => like.id),
     comments: comments.map(normalizeComment),
     created_at: String(r.created_at ?? r.createdAt ?? ""),

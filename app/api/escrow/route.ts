@@ -136,6 +136,7 @@ export async function POST(request: Request) {
       "escrow",
       `A buyer submitted a ${method === "jazzcash" ? "JazzCash" : "Easypaisa"} payment of PKR ${Math.round(amount).toLocaleString("en-US")} for "${post.title || "your gig"}". It is pending admin verification.`,
       `/explore/${postId}`,
+      me.id,
     );
     const row = await EscrowOrder.findById(created._id)
       .populate("postId", "title")

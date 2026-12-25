@@ -64,6 +64,7 @@ const messageSchema = new Schema({
 
 const notificationSchema = new Schema({
   userId: { type: Schema.Types.ObjectId, ref: "User", required: true, index: true },
+  actorId: { type: Schema.Types.ObjectId, ref: "User" },
   type: String, text: String, link: String, read: { type: Boolean, default: false },
 }, { timestamps: true });
 

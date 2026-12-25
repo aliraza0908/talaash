@@ -147,6 +147,13 @@ export default function RealFeed() {
   const visiblePosts = filter === "all" ? posts : posts.filter((post) => post.post_type === filter);
   const userId = profile?.id || null;
 
+  useEffect(() => {
+    if (!search.trim()) return;
+    const timer = window.setTimeout(() => void runSearch(), 350);
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [search]);
+
   async function runSearch() {
     const term = search.trim();
     if (!term) {
@@ -224,20 +231,58 @@ export default function RealFeed() {
                 ) : (
                   <>
                     {searchPeople.map((person) => (
-                      <a
+                      <div
                         key={`person-${person.id}`}
-                        href={`/u/${person.id}`}
                         className="flex items-center gap-3 px-4 py-3 text-sm hover:bg-slate-50"
                       >
-                        <Avatar author={person} />
-                        <span>
-                          <strong className="block">{person.name}</strong>
-                          <small className="text-slate-500">
-                            {person.role}
-                            {person.institute ? ` · ${person.institute}` : ""}
-                          </small>
-                        </span>
-                      </a>
+                        <a href={`/u/${person.id}`} className="flex min-w-0 flex-1 items-center gap-3">
+                          <Avatar author={person} />
+                          <span className="min-w-0">
+                            <strong className="block truncate">{person.name}</strong>
+                            <small className="block truncate text-slate-500">
+                              {person.role}
+                              {person.company_name
+                                ? ` · ${person.company_name}`
+                                : person.institute
+                                  ? ` · ${person.institute}`
+                                  : ""}
+                              {person.skills?.length ? ` · ${person.skills.slice(0, 2).join(", ")}` : ""}
+                            </small>
+                          </span>
+                        </a>
+                        {profile && person.id !== profile.id && (
+                          person.connection_status === "accepted" ? (
+                            <span className="shrink-0 rounded-full bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-700">Connected</span>
+                          ) : person.connection_status?.startsWith("pending") ? (
+                            <span className="shrink-0 rounded-full bg-slate-100 px-3 py-1.5 text-xs font-bold text-slate-500">Requested</span>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                try {
+                                  await apiFetch("/api/connections", {
+                                    method: "POST",
+                                    body: JSON.stringify({ receiver_id: person.id }),
+                                  });
+                                  setSearchPeople((rows) =>
+                                    rows.map((row) =>
+                                      row.id === person.id
+                                        ? { ...row, connection_status: "pending_sent" }
+                                        : row,
+                                    ),
+                                  );
+                                  setNotice(`Connection request sent to ${person.name}.`);
+                                } catch (err) {
+                                  setError(`Connect failed. ${errorMessage(err, "Please try again.")}`);
+                                }
+                              }}
+                              className="shrink-0 rounded-full bg-[#756548] px-3 py-1.5 text-xs font-bold text-white"
+                            >
+                              Connect
+                            </button>
+                          )
+                        )}
+                      </div>
                     ))}
                     {searchPosts.map((post) => (
                       <a
@@ -665,6 +710,7 @@ function PostCard({
   const author = post.author;
   const [comment, setComment] = useState("");
   const [showComments, setShowComments] = useState(false);
+  const [showLikers, setShowLikers] = useState(false);
   const [busy, setBusy] = useState(false);
   const [commentBusy, setCommentBusy] = useState(false);
   const [saveBusy, setSaveBusy] = useState(false);
@@ -859,11 +905,39 @@ function PostCard({
               <a href={`/u/${post.likers[0].id}`} className="font-bold hover:underline">
                 {post.likers[0].name}
               </a>
-              {post.likers.length > 1 ? ` and ${post.likers.length - 1} more` : ""}
+              {post.likers.length > 1 && (
+                <button
+                  type="button"
+                  onClick={() => setShowLikers(!showLikers)}
+                  className="font-bold hover:underline"
+                >
+                  {" "}and {post.likers.length - 1} more
+                </button>
+              )}
             </>
           )}
         </span>
       </div>
+      {showLikers && post.likers && post.likers.length > 0 && (
+        <div className="border-t border-slate-100 px-5 py-3">
+          <p className="mb-2 text-xs font-bold uppercase tracking-wide text-slate-400">Liked by</p>
+          <div className="flex flex-wrap gap-3">
+            {post.likers.map((liker) => (
+              <a key={liker.id} href={`/u/${liker.id}`} className="flex items-center gap-2 text-sm font-semibold hover:underline">
+                <span className="flex h-8 w-8 items-center justify-center overflow-hidden rounded-full bg-emerald-100 text-xs font-bold text-emerald-800">
+                  {liker.avatar_url ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img onError={(event) => { event.currentTarget.style.display = "none"; }} src={sizedImage(liker.avatar_url, 64)} width={32} height={32} loading="lazy" alt="" className="h-full w-full object-cover" />
+                  ) : (
+                    liker.name.slice(0, 1)
+                  )}
+                </span>
+                {liker.name}
+              </a>
+            ))}
+          </div>
+        </div>
+      )}
       <div className="flex border-t border-slate-100 px-3 py-2">
         <button
           onClick={() => void toggleLike()}
@@ -912,12 +986,21 @@ function PostCard({
             <p className="mb-3 text-sm text-slate-400">No comments yet. Start the conversation.</p>
           )}
           {post.comments.map((item) => (
-            <div key={item.id} className="mb-3 rounded-xl bg-slate-50 p-3 text-sm">
-              {item.author?.id ? <a href={`/u/${item.author.id}`} className="font-bold hover:underline">{item.author.name}</a> : <strong>{item.author?.name || "Member"}</strong>}
-              {item.created_at && (
-                <small className="ml-2 text-xs text-slate-400">{timeAgo(item.created_at)}</small>
+            <div key={item.id} className="mb-3 flex items-start gap-3 rounded-xl bg-slate-50 p-3 text-sm">
+              {item.author?.id ? (
+                <a href={`/u/${item.author.id}`} aria-label={`View ${item.author.name}'s profile`} className="shrink-0">
+                  <Avatar author={item.author} />
+                </a>
+              ) : (
+                <Avatar author={item.author} />
               )}
-              <p className="mt-1 whitespace-pre-wrap text-slate-600">{item.body}</p>
+              <div className="min-w-0">
+                {item.author?.id ? <a href={`/u/${item.author.id}`} className="font-bold hover:underline">{item.author.name}</a> : <strong>{item.author?.name || "Member"}</strong>}
+                {item.created_at && (
+                  <small className="ml-2 text-xs text-slate-400">{timeAgo(item.created_at)}</small>
+                )}
+                <p className="mt-1 whitespace-pre-wrap text-slate-600">{item.body}</p>
+              </div>
             </div>
           ))}
           {userId ? (

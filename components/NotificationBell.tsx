@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Bell, Heart, LoaderCircle, MessageCircle, UserPlus } from "lucide-react";
 import { ApiError, apiFetch, timeAgo } from "@/lib/gigs";
+import { sizedImage } from "@/lib/client";
 
 type Notice = {
   id: string;
@@ -11,6 +12,7 @@ type Notice = {
   link: string | null;
   read: boolean;
   created_at: string;
+  actor: { id: string; name: string; avatar_url: string | null } | null;
 };
 
 function normalizeNotice(raw: unknown): Notice {
@@ -22,6 +24,17 @@ function normalizeNotice(raw: unknown): Notice {
     link: typeof r.link === "string" && r.link ? r.link : null,
     read: Boolean(r.read),
     created_at: String(r.created_at ?? r.createdAt ?? ""),
+    actor:
+      r.actor && typeof r.actor === "object"
+        ? {
+            id: String((r.actor as Record<string, unknown>).id ?? ""),
+            name: String((r.actor as Record<string, unknown>).name ?? "Member"),
+            avatar_url:
+              typeof (r.actor as Record<string, unknown>).avatar_url === "string"
+                ? ((r.actor as Record<string, unknown>).avatar_url as string)
+                : null,
+          }
+        : null,
   };
 }
 
@@ -162,7 +175,27 @@ export default function NotificationBell() {
                     notice.read ? "" : "bg-emerald-50/50"
                   }`}
                 >
-                  {notice.type === "message" ? (
+                  {notice.actor ? (
+                    <span className="relative shrink-0">
+                      <span className="flex h-10 w-10 items-center justify-center overflow-hidden rounded-full bg-emerald-100 text-sm font-bold text-emerald-800">
+                        {notice.actor.avatar_url ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img onError={(event) => { event.currentTarget.style.display = "none"; }} src={sizedImage(notice.actor.avatar_url, 80)} width={40} height={40} loading="lazy" alt="" className="h-full w-full object-cover" />
+                        ) : (
+                          notice.actor.name.slice(0, 1)
+                        )}
+                      </span>
+                      <span className="absolute -bottom-1 -right-1 flex h-4 w-4 items-center justify-center rounded-full bg-white shadow">
+                        {notice.type === "message" ? (
+                          <MessageCircle className="h-3 w-3 text-emerald-700" />
+                        ) : notice.type === "like" || notice.type === "comment" ? (
+                          <Heart className="h-3 w-3 text-emerald-700" />
+                        ) : (
+                          <UserPlus className="h-3 w-3 text-emerald-700" />
+                        )}
+                      </span>
+                    </span>
+                  ) : notice.type === "message" ? (
                     <MessageCircle className="h-4 w-4 shrink-0 text-emerald-700" />
                   ) : notice.type === "like" || notice.type === "comment" ? (
                     <Heart className="h-4 w-4 shrink-0 text-emerald-700" />

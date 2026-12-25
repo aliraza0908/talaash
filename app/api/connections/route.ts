@@ -84,6 +84,7 @@ export async function POST(request: Request) {
       "connection_request",
       `${actor?.name || "Someone"} sent you a connection request.`,
       "/network",
+        me.id,
     );
     return NextResponse.json(
       { connection: await populatedConnection(connection._id) },
@@ -129,6 +130,7 @@ export async function PATCH(request: Request) {
         "connection_accepted",
         `${actor?.name || "Someone"} accepted your connection request.`,
         "/network",
+        me.id,
       );
     }
     return NextResponse.json({ connection: await populatedConnection(connection._id) });

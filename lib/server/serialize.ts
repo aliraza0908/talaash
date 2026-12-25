@@ -66,7 +66,7 @@ export function serializePost(post: AnyDoc, saved = false) {
     likers: Array.isArray(post.likes)
       ? post.likes
           .filter((like: AnyDoc) => like && typeof like === "object" && like._id)
-          .map((like: AnyDoc) => ({ id: String(like?._id), name: like?.name || "Member" }))
+          .map((like: AnyDoc) => ({ id: String(like?._id), name: like?.name || "Member", avatar_url: like?.avatarUrl || null }))
       : [],
     comments: Array.isArray(post.comments)
       ? post.comments.map((comment: AnyDoc) => ({

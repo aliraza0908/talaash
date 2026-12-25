@@ -10,7 +10,7 @@ export async function GET() {
     if (!me) return unauthorized();
     await connectDb();
     const [notifications, unread] = await Promise.all([
-      Notification.find({ userId: me.id }).sort({ createdAt: -1 }).limit(50).lean(),
+      Notification.find({ userId: me.id }).sort({ createdAt: -1 }).limit(50).populate("actorId", "name avatarUrl role").lean(),
       Notification.countDocuments({ userId: me.id, read: false }),
     ]);
     return NextResponse.json({
@@ -21,6 +21,14 @@ export async function GET() {
         link: notification.link || null,
         read: Boolean(notification.read),
         created_at: toIso(notification.createdAt),
+        actor: notification.actorId && typeof notification.actorId === "object"
+          ? {
+              id: String(notification.actorId._id),
+              name: notification.actorId.name || "Member",
+              avatar_url: notification.actorId.avatarUrl || null,
+              role: notification.actorId.role || null,
+            }
+          : null,
       })),
       unread,
     });

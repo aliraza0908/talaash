@@ -434,14 +434,30 @@ export default function GigDetailPage({ params }: { params: { id: string } }) {
             <p className={styles.desc}>No comments yet. Ask the seller a question.</p>
           ) : (
             gig.comments.map((item) => (
-              <div key={item.id} style={{ borderTop: "1px solid #e5e7eb", padding: "12px 0" }}>
-                {item.author.id ? <Link href={`/u/${item.author.id}`} className="font-bold hover:underline">{item.author.name}</Link> : <strong>{item.author.name}</strong>}
-                {item.created_at && (
-                  <small style={{ color: "#9ca3af", marginLeft: 8 }}>{timeAgo(item.created_at)}</small>
+              <div key={item.id} style={{ borderTop: "1px solid #e5e7eb", padding: "12px 0", display: "flex", gap: 12, alignItems: "flex-start" }}>
+                {item.author.id ? (
+                  <Link href={`/u/${item.author.id}`} aria-label={`View ${item.author.name}'s profile`}>
+                    <span className={styles.avatar}>
+                      {item.author.avatar_url ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img onError={(event) => { event.currentTarget.style.display = "none"; }} src={sizedImage(item.author.avatar_url, 80)} width={40} height={40} loading="lazy" alt="" style={{ width: "100%", height: "100%", objectFit: "cover", borderRadius: "inherit" }} />
+                      ) : (
+                        item.author.name.slice(0, 1) || "?"
+                      )}
+                    </span>
+                  </Link>
+                ) : (
+                  <span className={styles.avatar}>{item.author.name.slice(0, 1) || "?"}</span>
                 )}
-                <p className={styles.desc} style={{ margin: "4px 0 0" }}>
-                  {item.body}
-                </p>
+                <div>
+                  {item.author.id ? <Link href={`/u/${item.author.id}`} className="font-bold hover:underline">{item.author.name}</Link> : <strong>{item.author.name}</strong>}
+                  {item.created_at && (
+                    <small style={{ color: "#9ca3af", marginLeft: 8 }}>{timeAgo(item.created_at)}</small>
+                  )}
+                  <p className={styles.desc} style={{ margin: "4px 0 0" }}>
+                    {item.body}
+                  </p>
+                </div>
               </div>
             ))
           )}

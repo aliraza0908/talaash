@@ -10,10 +10,17 @@ export async function notify(
   type: string,
   text: string,
   link: string,
+  actorId?: string | null,
 ) {
   if (!userId) return;
   try {
-    await Notification.create({ userId, type, text, link });
+    await Notification.create({
+      userId,
+      type,
+      text,
+      link,
+      ...(actorId ? { actorId } : {}),
+    });
   } catch (error) {
     console.error("[notify] failed to create notification", error);
   }
