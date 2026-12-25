@@ -156,21 +156,13 @@ export default function NetworkPage() {
           ? { method: "DELETE" }
           : { method: "POST", body: JSON.stringify({ user_id: person.id }) },
       );
-      setPeople((current) =>
-        current.map((item) =>
-          item.id === person.id
-            ? { ...item, is_following: Boolean(result.is_following), follower_count: result.follower_count ?? item.follower_count }
-            : item,
-        ),
-      );
+      setPeople((current) => current.map((item) => item.id === person.id ? { ...item, is_following: Boolean(result.is_following), follower_count: result.follower_count ?? item.follower_count } : item));
       setNotice(result.is_following ? `Following ${person.company_name || person.name}. New posts will notify you.` : `Unfollowed ${person.company_name || person.name}.`);
       setError("");
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) setSignedOut(true);
       setError(err instanceof Error ? err.message : "Follow could not be updated.");
-    } finally {
-      setBusyId(null);
-    }
+    } finally { setBusyId(null); }
   }
 
   async function updateConnection(id: string, status: "accepted" | "declined") {
@@ -341,11 +333,7 @@ export default function NetworkPage() {
                   <PersonCard key={person.id} person={person}>
                     <div className="flex shrink-0 flex-col items-end gap-2">
                     {person.role === "Client" && (
-                      <button
-                        disabled={busyId === `follow-${person.id}`}
-                        onClick={() => void toggleFollow(person)}
-                        className={`rounded-lg px-3 py-2 text-xs font-bold disabled:opacity-60 ${person.is_following ? "bg-[#eff0df] text-[#756548]" : "bg-[#302b36] text-white"}`}
-                      >
+                      <button disabled={busyId === `follow-${person.id}`} onClick={() => void toggleFollow(person)} className={`rounded-lg px-3 py-2 text-xs font-bold disabled:opacity-60 ${person.is_following ? "bg-[#eff0df] text-[#756548]" : "bg-[#302b36] text-white"}`}>
                         {busyId === `follow-${person.id}` ? "..." : person.is_following ? "Following" : "Follow"}
                       </button>
                     )}
@@ -476,9 +464,7 @@ function PersonCard({ person, children }: { person: Person | null | undefined; c
         </h2>
         <p className="truncate text-xs text-[#8b8890]">{subtitle || "Community member"}</p>
         {person?.role === "Client" && (
-          <p className="mt-1 text-xs font-semibold text-[#756548]">
-            {(person.follower_count || 0).toLocaleString()} follower{(person.follower_count || 0) === 1 ? "" : "s"}
-          </p>
+          <p className="mt-1 text-xs font-semibold text-[#756548]">{(person.follower_count || 0).toLocaleString()} follower{(person.follower_count || 0) === 1 ? "" : "s"}</p>
         )}
         {person?.skills && person.skills.length > 0 && (
           <p className="mt-1 truncate text-xs text-[#8b8890]">{person.skills.slice(0, 3).join(", ")}</p>

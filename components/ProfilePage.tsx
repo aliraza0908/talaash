@@ -69,7 +69,7 @@ export default function ProfilePage({ viewedUserId }: { viewedUserId?: string } 
       try {
         const followResponse = await fetchWithTimeout(`/api/follows?user=${targetId}`);
         if (followResponse.ok) setFollowState(await followResponse.json());
-      } catch { /* follower count is extra, page still works */ }
+      } catch { /* follower count is extra */ }
       setLoading(false);
     }
     void load();
@@ -107,17 +107,12 @@ export default function ProfilePage({ viewedUserId }: { viewedUserId?: string } 
     const following = Boolean(followState?.is_following);
     const response = await fetchWithTimeout(
       following ? `/api/follows?user=${profileId}` : "/api/follows",
-      following
-        ? { method: "DELETE" }
-        : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ user_id: profileId }) },
+      following ? { method: "DELETE" } : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ user_id: profileId }) },
     );
     const payload = await response.json().catch(() => ({}));
     setFollowBusy(false);
     if (!response.ok) setError(payload.error || "Follow could not be updated.");
-    else {
-      setFollowState(payload);
-      setNotice(payload.is_following ? "Following. New posts from this client will notify you." : "Unfollowed.");
-    }
+    else { setFollowState(payload); setNotice(payload.is_following ? "Following. New posts from this client will notify you." : "Unfollowed."); }
   }
 
   async function saveProfile(event: FormEvent<HTMLFormElement>) {

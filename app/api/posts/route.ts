@@ -1,11 +1,10 @@
 import { NextResponse } from "next/server";
 import { connectDb } from "@/lib/server/db";
-import { Application, Post, SavedPost, User } from "@/lib/server/models";
+import { Post, SavedPost, User } from "@/lib/server/models";
 import { notifyFollowersOfClientPost } from "@/lib/server/notify";
 import { getAuthUser, readJson, serverError, unauthorized } from "@/lib/server/http";
 import { escapeRegex, isValidId, serializePost } from "@/lib/server/serialize";
-import { LIMITS, cleanSkills, textError } from "@/lib/limits";
-import { matchReason, matchedSkills } from "@/lib/server/match";
+import { LIMITS, textError } from "@/lib/limits";
 import { verificationGate } from "@/lib/server/student-verification";
 
 const POST_TYPES = ["post", "project", "gig", "request"];
@@ -44,54 +43,14 @@ export async function GET(request: Request) {
     }
 
     const posts = await Post.find(query).sort({ createdAt: -1 }).limit(50)
-      .populate("authorId", "name role avatarUrl verified email institute companyName studentVerificationMethod studentVerificationStatus")
+      .populate("authorId", "name role avatarUrl verified email institute studentVerificationMethod studentVerificationStatus")
       .populate("comments.authorId", "name role avatarUrl")
       .populate("likes", "name avatarUrl").lean();
 
-    const postIds = posts.map((post: { _id: unknown }) => String(post._id));
-    const [saved, viewer, myApplications, applicationRows] = await Promise.all([
-      savedPostIds(me?.id || null, postIds),
-      me ? User.findById(me.id).select("skills").lean() : null,
-      me && postIds.length
-        ? Application.find({ applicantId: me.id, postId: { $in: postIds } }).select("postId").lean()
-        : [],
-      postIds.length
-        ? Application.aggregate([
-            { $match: { postId: { $in: posts.map((post: { _id: unknown }) => post._id) } } },
-            { $group: { _id: "$postId", count: { $sum: 1 } } },
-          ])
-        : [],
-    ]);
-    const appliedIds = new Set((myApplications as { postId: unknown }[]).map((row) => String(row.postId)));
-    const applicationCounts = new Map(
-      (applicationRows as Record<string, unknown>[]).map((row) => [String(row._id), Number(row.count) || 0]),
-    );
-    const viewerSkills: string[] = Array.isArray((viewer as { skills?: unknown } | null)?.skills)
-      ? ((viewer as { skills: string[] }).skills)
-      : [];
-    const serialized = posts.map((post: Record<string, any>) => {
-      const matched = matchedSkills(post, viewerSkills);
-      return {
-        post,
-        matched,
-        value: serializePost(post, saved.has(String(post._id)), {
-          matched_skills: matched,
-          match_reason: matchReason(matched),
-          applied: appliedIds.has(String(post._id)),
-          application_count: applicationCounts.get(String(post._id)) || 0,
-        }),
-      };
+    const saved = await savedPostIds(me?.id || null, posts.map((post: { _id: unknown }) => String(post._id)));
+    return NextResponse.json({
+      posts: posts.map((post: { _id: unknown }) => serializePost(post, saved.has(String(post._id)))),
     });
-    // Skill-matched feed: gigs/projects/requests matching the viewer's
-    // skills rank first (more matched skills first), then newest. A
-    // profile's own post list and search results stay chronological.
-    if (!author && !mine && !q && viewerSkills.length) {
-      serialized.sort((a, b) => {
-        if (b.matched.length !== a.matched.length) return b.matched.length - a.matched.length;
-        return new Date(b.post.createdAt).getTime() - new Date(a.post.createdAt).getTime();
-      });
-    }
-    return NextResponse.json({ posts: serialized.map((row) => row.value) });
   } catch (error) {
     return serverError(error, "GET /api/posts");
   }
@@ -112,8 +71,6 @@ export async function POST(request: Request) {
     }
     const invalid = textError("Title", title, LIMITS.postTitle) || textError("Description", text, LIMITS.postBody);
     if (invalid) return NextResponse.json({ error: invalid }, { status: 400 });
-    const { skills, error: skillsInvalid } = cleanSkills(body.skills);
-    if (skillsInvalid) return NextResponse.json({ error: skillsInvalid }, { status: 400 });
 
     let price: number | undefined;
     if (body.price !== undefined && body.price !== null && body.price !== "") {
@@ -164,7 +121,7 @@ export async function POST(request: Request) {
     }).sort({ createdAt: -1 }).lean();
     if (duplicate) {
       const existing = await Post.findById(duplicate._id)
-        .populate("authorId", "name role avatarUrl verified email institute companyName studentVerificationMethod studentVerificationStatus")
+        .populate("authorId", "name role avatarUrl verified email institute studentVerificationMethod studentVerificationStatus")
         .populate("comments.authorId", "name role avatarUrl")
       .populate("likes", "name avatarUrl").lean();
       return NextResponse.json({ post: serializePost(existing, false), duplicate: true }, { status: 200 });
@@ -175,24 +132,19 @@ export async function POST(request: Request) {
       title: title || undefined,
       body: text,
       price,
-      skills: postType === "post" ? [] : skills,
       media,
     });
     const post = await Post.findById(created._id)
       .populate("authorId", "name role avatarUrl verified email institute companyName studentVerificationMethod studentVerificationStatus")
       .populate("comments.authorId", "name role avatarUrl")
       .populate("likes", "name avatarUrl").lean();
-    // Client page published: every follower gets an in-app
-    // notification + email. Best-effort, never blocks publishing.
     const author = await User.findById(me.id).select("name role companyName").lean();
     if (author?.role === "Client") {
-      const link = postType === "post" ? `/feed#post-${String(created._id)}` : `/explore/${String(created._id)}`;
+      const link = postType === "post" ? `/u/${me.id}#post-${String(created._id)}` : `/explore/${String(created._id)}`;
       await notifyFollowersOfClientPost({
         clientId: me.id,
-        clientLabel: author.companyName || author.name || "A company you follow",
-        postType,
-        title,
-        link,
+        clientLabel: author.companyName || author.name || "A client you follow",
+        postType, title, link,
       });
     }
     return NextResponse.json({ post: serializePost(post, false) }, { status: 201 });
