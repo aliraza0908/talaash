@@ -23,7 +23,26 @@ export type CompanyPerson = {
   affiliation_role: string;
 };
 
+export type Certification = { name: string; issuer: string | null; issued: string | null; credential_id: string | null; url: string | null };
+export type ProfileSuggestion = {
+  id: string; name: string; role: string; avatar_url: string | null;
+  company_name: string | null; industry: string | null; institute: string | null;
+  degree?: string | null; city: string | null; skills?: string[];
+  username: string | null; headline: string | null; reason?: string;
+};
 export type ProfileRow = {
+  username?: string | null;
+  headline?: string | null;
+  cover_url?: string | null;
+  open_to?: string[];
+  services?: string[];
+  certifications?: Certification[];
+  connections_count?: number;
+  follower_count?: number;
+  following_count?: number;
+  interests?: ProfileSuggestion[];
+  suggestions?: ProfileSuggestion[];
+  dashboard?: { profile_views: number; post_impressions: number; search_appearances: number } | null;
   id: string;
   name: string;
   email: string | null;
@@ -117,6 +136,32 @@ export function normalizeProfile(raw: unknown): ProfileRow | null {
         })).filter((item) => item.company_id)
       : [],
     people: Array.isArray(r.people) ? (r.people as CompanyPerson[]) : [],
+    username: str(r.username),
+    headline: str(r.headline),
+    cover_url: str(r.cover_url ?? r.coverUrl),
+    open_to: Array.isArray(r.open_to) ? (r.open_to as string[]) : [],
+    services: Array.isArray(r.services) ? (r.services as string[]) : [],
+    certifications: Array.isArray(r.certifications)
+      ? (r.certifications as Record<string, unknown>[]).map((item) => ({
+          name: str(item.name) || "",
+          issuer: str(item.issuer),
+          issued: str(item.issued),
+          credential_id: str(item.credential_id ?? item.credentialId),
+          url: str(item.url),
+        })).filter((item) => item.name)
+      : [],
+    connections_count: typeof r.connections_count === "number" ? r.connections_count : undefined,
+    follower_count: typeof r.follower_count === "number" ? r.follower_count : undefined,
+    following_count: typeof r.following_count === "number" ? r.following_count : undefined,
+    interests: Array.isArray(r.interests) ? (r.interests as ProfileSuggestion[]) : [],
+    suggestions: Array.isArray(r.suggestions) ? (r.suggestions as ProfileSuggestion[]) : [],
+    dashboard: r.dashboard && typeof r.dashboard === "object"
+      ? (r.dashboard as ProfileRow["dashboard"])
+      : null,
+    phone: str(r.phone),
+    show_phone: Boolean(r.show_phone),
+    weekly_digest: Boolean(r.weekly_digest),
+    company_status: str(r.company_status),
     roll_number: str(r.roll_number),
     student_card_submitted: Boolean(r.student_card_submitted),
     student_card_rejection_reason: str(r.student_card_rejection_reason),

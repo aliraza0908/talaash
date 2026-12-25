@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { connectDb } from "@/lib/server/db";
-import { User } from "@/lib/server/models";
+import { Connection, Follow, User } from "@/lib/server/models";
+import { ProfileView } from "@/lib/server/retention-models";
+import { PostImpression, SearchAppearance } from "@/lib/server/analytics-models";
 import { getAuthUser, readJson, serverError, unauthorized } from "@/lib/server/http";
 import { isValidId } from "@/lib/server/serialize";
 import { ensureAdmin, isAdminEmail } from "@/lib/server/admin";
@@ -24,6 +26,20 @@ function publicProfile(user: Record<string, unknown>, includeEmail: boolean) {
     bio: user.bio || null,
     work_wanted: user.workWanted || null,
     avatar_url: user.avatarUrl || null,
+    username: user.username || null,
+    headline: user.headline || null,
+    cover_url: user.coverUrl || null,
+    open_to: Array.isArray(user.openTo) ? user.openTo : [],
+    services: Array.isArray(user.services) ? user.services : [],
+    certifications: Array.isArray(user.certifications)
+      ? (user.certifications as Record<string, unknown>[]).map((item) => ({
+          name: item.name || "",
+          issuer: item.issuer || null,
+          issued: item.issued || null,
+          credential_id: item.credentialId || null,
+          url: item.url || null,
+        }))
+      : [],
     company_name: user.companyName || null,
     company_type: user.companyType || null,
     industry: user.industry || null,
@@ -86,15 +102,14 @@ export async function GET(request: Request) {
   try {
     const me = await getAuthUser();
     if (!me) return unauthorized();
-    const viewedId = new URL(request.url).searchParams.get("user") || me.id;
-    if (!isValidId(viewedId)) {
-      return NextResponse.json({ error: "Invalid profile." }, { status: 400 });
-    }
+    const viewedParam = (new URL(request.url).searchParams.get("user") || me.id).trim().toLowerCase();
     await connectDb();
-    const user = await User.findById(viewedId)
-      .populate("affiliations.companyId", "name companyName avatarUrl role")
-      .lean();
+    // /u/<id> and /u/<username> both work.
+    const user = isValidId(viewedParam)
+      ? await User.findById(viewedParam).populate("affiliations.companyId", "name companyName avatarUrl role").lean()
+      : await User.findOne({ username: viewedParam }).populate("affiliations.companyId", "name companyName avatarUrl role").lean();
     if (!user) return NextResponse.json({ error: "Profile not found." }, { status: 404 });
+    const viewedId = String((user as Record<string, unknown>)._id);
     // People under a company page: students who linked this company.
     let people: Record<string, unknown>[] = [];
     if ((user as Record<string, unknown>).role === "Client") {
@@ -124,8 +139,64 @@ export async function GET(request: Request) {
       }));
     }
     if (viewedId === me.id) await ensureAdmin(user as { _id: unknown; email?: unknown; role?: unknown; banned?: unknown });
+    const u = user as Record<string, any>;
+    const [connectionsCount, followerCount, followingRows] = await Promise.all([
+      Connection.countDocuments({ status: "accepted", $or: [{ requesterId: viewedId }, { receiverId: viewedId }] }),
+      Follow.countDocuments({ followingId: viewedId }),
+      Follow.find({ followerId: viewedId }).select("followingId").limit(50).lean(),
+    ]);
+    // Interests: real accounts this member follows.
+    let interests: Record<string, unknown>[] = [];
+    if (followingRows.length) {
+      const rows = await User.find({ _id: { $in: followingRows.map((r: any) => r.followingId) }, banned: { $ne: true } })
+        .select("name role avatarUrl companyName industry institute city username").limit(12).lean();
+      interests = rows.map((r: any) => ({ id: String(r._id), name: r.name, role: r.role, avatar_url: r.avatarUrl || null, company_name: r.companyName || null, industry: r.industry || null, institute: r.institute || null, city: r.city || null, username: r.username || null }));
+    }
+    // Right rail: "People also viewed" from real co-viewing, topped up with
+    // "People you may know" (same institute / skills / city). Never invented.
+    const suggestionMap = new Map<string, Record<string, unknown>>();
+    const viewers = await ProfileView.find({ viewedId }).select("viewerId").sort({ createdAt: -1 }).limit(50).lean();
+    if (viewers.length) {
+      const coViewed = await ProfileView.aggregate([
+        { $match: { viewerId: { $in: viewers.map((v: any) => v.viewerId) }, viewedId: { $nin: [u._id, me.id] } } },
+        { $group: { _id: "$viewedId", count: { $sum: 1 } } },
+        { $sort: { count: -1 } }, { $limit: 6 },
+      ]);
+      if (coViewed.length) {
+        const rows = await User.find({ _id: { $in: coViewed.map((r: any) => r._id) }, emailVerified: { $ne: null }, banned: { $ne: true }, studentVerificationStatus: { $nin: ["pending", "rejected"] } })
+          .select("name role avatarUrl companyName industry institute degree city skills username headline").lean();
+        for (const r of rows as any[]) suggestionMap.set(String(r._id), { id: String(r._id), name: r.name, role: r.role, avatar_url: r.avatarUrl || null, company_name: r.companyName || null, industry: r.industry || null, institute: r.institute || null, degree: r.degree || null, city: r.city || null, skills: r.skills || [], username: r.username || null, headline: r.headline || null, reason: "People also viewed" });
+      }
+    }
+    if (suggestionMap.size < 6) {
+      const or: Record<string, unknown>[] = [];
+      if (u.institute) or.push({ institute: u.institute });
+      if (Array.isArray(u.skills) && u.skills.length) or.push({ skills: { $in: u.skills } });
+      if (u.city) or.push({ city: u.city });
+      if (or.length) {
+        const rows = await User.find({ _id: { $nin: [u._id, me.id, ...suggestionMap.keys()] }, role: { $in: ["Student", "Client"] }, emailVerified: { $ne: null }, banned: { $ne: true }, studentVerificationStatus: { $nin: ["pending", "rejected"] }, $or: or })
+          .select("name role avatarUrl companyName industry institute degree city skills username headline").sort({ createdAt: -1 }).limit(6 - suggestionMap.size).lean();
+        for (const r of rows as any[]) suggestionMap.set(String(r._id), { id: String(r._id), name: r.name, role: r.role, avatar_url: r.avatarUrl || null, company_name: r.companyName || null, industry: r.industry || null, institute: r.institute || null, degree: r.degree || null, city: r.city || null, skills: r.skills || [], username: r.username || null, headline: r.headline || null, reason: "People you may know" });
+      }
+    }
+    // Private dashboard: real tracked counts, owner only.
+    let dashboard: Record<string, number> | null = null;
+    if (viewedId === me.id) {
+      const since = new Date(Date.now() - 90 * 24 * 60 * 60 * 1000);
+      const [profileViews, postImpressions, searchAppearances] = await Promise.all([
+        ProfileView.countDocuments({ viewedId: me.id, createdAt: { $gte: since } }),
+        PostImpression.countDocuments({ authorId: me.id, createdAt: { $gte: since } }),
+        SearchAppearance.countDocuments({ viewedId: me.id, createdAt: { $gte: since } }),
+      ]);
+      dashboard = { profile_views: profileViews, post_impressions: postImpressions, search_appearances: searchAppearances };
+    }
     return NextResponse.json({
-      profile: { ...publicProfile(user as Record<string, unknown>, viewedId === me.id), people },
+      profile: {
+        ...publicProfile(u, viewedId === me.id), people, interests,
+        connections_count: connectionsCount, follower_count: followerCount,
+        following_count: followingRows.length,
+        suggestions: [...suggestionMap.values()], dashboard,
+      },
     });
   } catch (error) {
     return serverError(error, "GET /api/profile");
@@ -147,6 +218,8 @@ export async function PATCH(request: Request) {
       ["bio", "bio", "Short intro", LIMITS.bio],
       ["work_wanted", "workWanted", "What work do you want?", LIMITS.workWanted],
       ["avatar_url", "avatarUrl", "Profile picture link", LIMITS.avatarUrl],
+      ["headline", "headline", "Headline", 160],
+      ["cover_url", "coverUrl", "Cover picture link", LIMITS.avatarUrl],
       ["company_name", "companyName", "Company name", LIMITS.companyName],
       ["company_type", "companyType", "Business type", LIMITS.companyType],
       ["industry", "industry", "Industry", LIMITS.industry],
@@ -208,6 +281,53 @@ export async function PATCH(request: Request) {
         !patch.avatarUrl.startsWith("https://res.cloudinary.com/")) {
       return NextResponse.json({ error: "Profile picture must be uploaded through Talaash." }, { status: 400 });
     }
+    if (typeof patch.coverUrl === "string" && patch.coverUrl &&
+        !patch.coverUrl.startsWith("https://res.cloudinary.com/")) {
+      return NextResponse.json({ error: "Cover picture must be uploaded through Talaash." }, { status: 400 });
+    }
+    // Public username for /u/<username>: unique, URL-safe, reserved words blocked.
+    if (body.username !== undefined) {
+      const username = String(body.username || "").trim().toLowerCase();
+      if (!username) patch.username = undefined;
+      else if (!/^[a-z0-9][a-z0-9-]{2,29}$/.test(username)) {
+        return NextResponse.json({ error: "Username must be 3-30 characters: small letters, numbers and hyphens, starting with a letter or number." }, { status: 400 });
+      } else if (["admin","api","auth","feed","profile","network","messages","opportunities","companies","talent","explore","saved","dashboard","u","talaash","support","help"].includes(username)) {
+        return NextResponse.json({ error: "That username is reserved. Choose another." }, { status: 400 });
+      } else patch.username = username;
+    }
+    if (body.open_to !== undefined) {
+      if (!Array.isArray(body.open_to)) return NextResponse.json({ error: "Open to must be a list." }, { status: 400 });
+      patch.openTo = [...new Set(body.open_to.filter((v: unknown) => ["work","internship","gigs"].includes(String(v))))];
+    }
+    if (body.services !== undefined) {
+      if (!Array.isArray(body.services)) return NextResponse.json({ error: "Services must be a list." }, { status: 400 });
+      const services = body.services.map((v: unknown) => String(v || "").trim()).filter(Boolean);
+      if (services.length > 10 || services.some((v: string) => v.length > 60)) {
+        return NextResponse.json({ error: "Add at most 10 services, 60 characters each." }, { status: 400 });
+      }
+      patch.services = [...new Set(services)];
+    }
+    if (body.certifications !== undefined) {
+      if (!Array.isArray(body.certifications)) return NextResponse.json({ error: "Certifications must be a list." }, { status: 400 });
+      if (body.certifications.length > 10) return NextResponse.json({ error: "Add at most 10 certifications." }, { status: 400 });
+      const certs = [];
+      for (const item of body.certifications) {
+        const name = String(item?.name || "").trim();
+        if (!name) continue;
+        const url = String(item?.url || "").trim();
+        if (name.length > 120 || url.length > 300 || (url && !/^https:\/\//.test(url))) {
+          return NextResponse.json({ error: "Check each certification name and link (links must start with https://)." }, { status: 400 });
+        }
+        certs.push({
+          name,
+          issuer: String(item?.issuer || "").trim().slice(0, 120) || undefined,
+          issued: String(item?.issued || "").trim().slice(0, 40) || undefined,
+          credentialId: String(item?.credential_id || item?.credentialId || "").trim().slice(0, 80) || undefined,
+          url: url || undefined,
+        });
+      }
+      patch.certifications = certs;
+    }
     const formatInvalid =
       instituteError(String(patch.institute || "")) ||
       degreeError(String(patch.degree || "")) ||
@@ -264,7 +384,9 @@ export async function PATCH(request: Request) {
     if (finalRoll && await duplicateRollFlag(me.id, finalInstitute, finalRoll)) {
       return NextResponse.json({ error: DUPLICATE_ROLL_ERROR }, { status: 409 });
     }
-    const user = await User.findByIdAndUpdate(me.id, patch, { new: true, runValidators: true })
+    const update: Record<string, unknown> = { ...patch };
+    if ("username" in patch && patch.username === undefined) { delete update.username; update.$unset = { username: 1 }; }
+    const user = await User.findByIdAndUpdate(me.id, update, { new: true, runValidators: true })
       .populate("affiliations.companyId", "name companyName avatarUrl role")
       .lean();
     if (!user) return NextResponse.json({ error: "Profile not found." }, { status: 404 });
@@ -273,6 +395,8 @@ export async function PATCH(request: Request) {
     });
   } catch (error) {
     if ((error as { code?: number })?.code === 11000) {
+      const keyPattern = (error as { keyPattern?: Record<string, unknown> })?.keyPattern || {};
+      if ("username" in keyPattern) return NextResponse.json({ error: "That username is already taken. Choose another." }, { status: 409 });
       return NextResponse.json({ error: DUPLICATE_ROLL_ERROR }, { status: 409 });
     }
     return serverError(error, "PATCH /api/profile");

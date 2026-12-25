@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { connectDb } from "@/lib/server/db";
-import { Application, Post, SavedPost, User } from "@/lib/server/models";
+import { Application, Connection, Follow, Post, SavedPost, User } from "@/lib/server/models";
 import { notifyFollowersOfClientPost } from "@/lib/server/notify";
 import { notifyMatchedMembers } from "@/lib/server/retention-notify";
 import { getAuthUser, readJson, serverError, unauthorized } from "@/lib/server/http";
@@ -28,6 +28,35 @@ export async function GET(request: Request) {
       return NextResponse.json({ error: `Search is too long (${LIMITS.search} characters max).` }, { status: 400 });
     }
     const mine = params.get("mine") === "1";
+    const network = params.get("network") === "1";
+    const commentsBy = params.get("comments_by");
+    if (commentsBy) {
+      if (!isValidId(commentsBy)) return NextResponse.json({ error: "Invalid member." }, { status: 400 });
+      await connectDb();
+      const rows = await Post.find({ "comments.authorId": commentsBy })
+        .select("title body postType authorId comments createdAt")
+        .populate("authorId", "name role avatarUrl companyName")
+        .sort({ updatedAt: -1 }).limit(30).lean();
+      const activity = [];
+      for (const post of rows as Record<string, any>[]) {
+        for (const comment of post.comments || []) {
+          if (String(comment.authorId) === commentsBy) {
+            activity.push({
+              id: String(comment._id || ""),
+              body: comment.body || "",
+              created_at: comment.createdAt ? new Date(comment.createdAt).toISOString() : null,
+              post_id: String(post._id),
+              post_title: post.title || String(post.body || "").slice(0, 80),
+              post_author: post.authorId && typeof post.authorId === "object"
+                ? { id: String(post.authorId._id), name: post.authorId.companyName || post.authorId.name || "Member" }
+                : null,
+            });
+          }
+        }
+      }
+      activity.sort((a, b) => String(b.created_at || "").localeCompare(String(a.created_at || "")));
+      return NextResponse.json({ comments: activity.slice(0, 30) });
+    }
     const before = params.get("before");
     const limitParam = Math.min(50, Math.max(1, Number(params.get("limit") || 30) || 30));
 
@@ -42,6 +71,19 @@ export async function GET(request: Request) {
     if (type && POST_TYPES.includes(type)) query.postType = type;
     if (mine && me) query.authorId = me.id;
     else if (author) query.authorId = author;
+    else if (network && me) {
+      // Network tab: own posts + accepted connections + followed pages.
+      const [conns, follows] = await Promise.all([
+        Connection.find({ status: "accepted", $or: [{ requesterId: me.id }, { receiverId: me.id }] }).select("requesterId receiverId").lean(),
+        Follow.find({ followerId: me.id }).select("followingId").lean(),
+      ]);
+      const authorIds = new Set<string>([me.id]);
+      for (const c of conns as Record<string, unknown>[]) {
+        authorIds.add(String(c.requesterId) === me.id ? String(c.receiverId) : String(c.requesterId));
+      }
+      for (const f of follows as Record<string, unknown>[]) authorIds.add(String(f.followingId));
+      query.authorId = { $in: [...authorIds] };
+    }
     if (q) {
       const pattern = new RegExp(escapeRegex(q), "i");
       query.$or = [{ title: pattern }, { body: pattern }];

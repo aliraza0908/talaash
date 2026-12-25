@@ -56,6 +56,8 @@ export type Person = Author & {
   is_following?: boolean;
   connection_status?: string | null;
   connection_id?: string | null;
+  username?: string | null;
+  headline?: string | null;
 };
 
 export class ApiError extends Error {
@@ -127,6 +129,8 @@ export function normalizePerson(raw: unknown): Person {
     is_following: Boolean(r.is_following),
     connection_status: strOrNull(r.connection_status ?? r.connectionStatus),
     connection_id: strOrNull(r.connection_id ?? r.connectionId),
+    username: strOrNull(r.username),
+    headline: strOrNull(r.headline),
   };
 }
 
@@ -194,12 +198,14 @@ export async function fetchPosts(params: {
   author?: string;
   q?: string;
   mine?: boolean;
+  network?: boolean;
 } = {}): Promise<ApiPost[]> {
   const query = new URLSearchParams();
   if (params.type) query.set("type", params.type);
   if (params.author) query.set("author", params.author);
   if (params.q) query.set("q", params.q);
   if (params.mine) query.set("mine", "1");
+  if (params.network) query.set("network", "1");
   const suffix = query.toString() ? `?${query.toString()}` : "";
   const payload = await apiFetch<{ posts?: unknown[] }>(`/api/posts${suffix}`);
   return (payload.posts || []).map(normalizePost);

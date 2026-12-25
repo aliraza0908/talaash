@@ -3,7 +3,9 @@
 import { ReactNode, useEffect, useState } from "react";
 import { fetchWithTimeout } from "@/lib/client";
 import Link from "next/link";
-import { BriefcaseBusiness, Grid2X2, Home, Menu, MessageCircle, Search, Share2, Sparkles, Users, X } from "lucide-react";
+import { BriefcaseBusiness, Grid2X2, Home, Menu, MessageCircle, Search, Sparkles, Users, X } from "lucide-react";
+import NotificationBell from "@/components/NotificationBell";
+import AccountMenu from "@/components/AccountMenu";
 
 const links = [
   { href: "/feed", label: "My feed", icon: Home },
@@ -13,36 +15,60 @@ const links = [
   { href: "/messages", label: "Messages", icon: MessageCircle },
 ];
 
+// LinkedIn-style top nav in Talaash plum/sage/cream:
+// Home · Network · Opportunities · Messaging · Notifications · Me
+const topNav = [
+  { href: "/feed", label: "Home", icon: Home, match: ["My feed", "Feed", "Home"] },
+  { href: "/network", label: "Network", icon: Users, match: ["My network", "Network"] },
+  { href: "/opportunities", label: "Opportunities", icon: BriefcaseBusiness, match: ["Opportunities"] },
+  { href: "/messages", label: "Messaging", icon: MessageCircle, match: ["Messages", "Messaging"] },
+];
+
 export default function AppShell({ children, active = "My feed" }: { children: ReactNode; active?: string }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [verificationPending, setVerificationPending] = useState(false);
+  const [meName, setMeName] = useState<string | undefined>(undefined);
+  const [isAdmin, setIsAdmin] = useState(false);
   useEffect(() => {
     fetchWithTimeout("/api/profile", { cache: "no-store" })
       .then(async (response) => {
         if (!response.ok) return;
         const payload = await response.json().catch(() => ({}));
         const profile = payload.profile || {};
+        setMeName(profile.name);
+        setIsAdmin(Boolean(profile.is_admin));
         setVerificationPending(profile.student_verification_method === "card" && profile.student_verification_status !== "approved");
       })
       .catch(() => undefined);
   }, []);
-  return <div className="min-h-screen bg-[#f7f7f2] text-[#29282d]">
-    <header className="sticky top-0 z-30 bg-[#f7f7f2]">
-      <div className="flex h-16 items-center justify-between border-b border-[#e6e5df] px-5 sm:px-8">
-        <button aria-label="Open menu" onClick={() => setMenuOpen(true)} className="rounded-lg p-2 text-[#625f69] transition hover:bg-white"><Menu className="h-6 w-6" /></button>
-        <Link href="/feed" className="font-display text-xl font-bold tracking-tight sm:hidden">talaash<span className="text-[#756548]">.</span></Link>
-        <div className="hidden items-center gap-2 sm:flex"><span className="h-2 w-2 rounded-full bg-[#756548]" /><span className="text-xs font-semibold uppercase tracking-[.22em] text-[#756548]">A place for every skill</span></div>
-        <div className="flex items-center gap-3"><button aria-label="Share" onClick={() => { const url = window.location.href; if (navigator.share) void navigator.share({ url }).catch(() => undefined); else void navigator.clipboard.writeText(url); }} className="rounded-lg p-2 text-[#29282d] hover:bg-white"><Share2 className="h-5 w-5" /></button></div>
-      </div>
-      <div className="flex h-[76px] items-center gap-3 border-b border-[#e6e5df] px-5 sm:px-8">
-        <Link href="/feed" className="hidden h-12 w-12 items-center justify-center rounded-xl border border-[#e2e0d8] bg-white text-2xl text-[#756548] sm:flex">←</Link>
-        <div className="relative flex-1"><Search className="absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-[#8d8a91]" /><form onSubmit={(event) => { event.preventDefault(); const term = new FormData(event.currentTarget).get("q"); window.location.href = `/network?q=${encodeURIComponent(String(term || ""))}`; }}><input name="q" maxLength={100} aria-label="Search" placeholder="Search people, institutes, services..." className="h-14 w-full rounded-xl border border-[#e1e0e5] bg-[#f0f0f5] pl-12 pr-4 text-sm outline-none transition focus:border-[#756548] focus:bg-white" /></form></div>
-        <span className="text-2xl text-[#756548]">♧</span>
+  return <div className="min-h-screen bg-[#f4f1ea] text-[#29282d]">
+    <header className="sticky top-0 z-30 border-b border-[#e3ddd0] bg-[#fbf9f4]/95 shadow-[0_2px_14px_rgba(61,47,69,.06)] backdrop-blur">
+      <div className="mx-auto flex h-16 max-w-[1200px] items-center gap-3 px-4 sm:px-6">
+        <button aria-label="Open menu" onClick={() => setMenuOpen(true)} className="rounded-lg p-2 text-[#625f69] transition hover:bg-white lg:hidden"><Menu className="h-6 w-6" /></button>
+        <Link href="/feed" className="shrink-0 font-display text-[22px] font-bold tracking-tight text-[#3d2f45]">talaash<span className="text-[#8fa77a]">.</span></Link>
+        <div className="relative hidden max-w-xs flex-1 sm:block">
+          <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#8d8a91]" />
+          <form onSubmit={(event) => { event.preventDefault(); const term = new FormData(event.currentTarget).get("q"); window.location.href = `/network?q=${encodeURIComponent(String(term || ""))}`; }}>
+            <input name="q" maxLength={100} aria-label="Search" placeholder="Search people, institutes, services..." className="h-10 w-full rounded-lg border border-[#e3ddd0] bg-[#efe9dc] pl-9 pr-3 text-sm outline-none transition focus:border-[#8fa77a] focus:bg-white" />
+          </form>
+        </div>
+        <nav aria-label="Primary" className="ml-auto hidden items-stretch gap-1 md:flex">
+          {topNav.map(({ href, label, icon: Icon, match }) => {
+            const isActive = match.includes(active);
+            return <Link key={href} href={href} aria-current={isActive ? "page" : undefined} className={`flex min-w-[72px] flex-col items-center justify-center gap-0.5 border-b-2 px-2 py-1.5 text-[11px] font-semibold transition ${isActive ? "border-[#3d2f45] text-[#3d2f45]" : "border-transparent text-[#6d6874] hover:text-[#3d2f45]"}`}><Icon className="h-5 w-5" /><span>{label}</span></Link>;
+          })}
+          <div className="flex min-w-[72px] flex-col items-center justify-center border-b-2 border-transparent px-2 py-1.5 text-[11px] font-semibold text-[#6d6874]"><NotificationBell /><span className="-mt-0.5">Notifications</span></div>
+          <div className="flex min-w-[56px] flex-col items-center justify-center border-b-2 border-transparent px-1 py-1.5 text-[11px] font-semibold text-[#6d6874]"><AccountMenu isAdmin={isAdmin} name={meName} /><span className="-mt-0.5">Me</span></div>
+        </nav>
+        <div className="ml-auto flex items-center gap-1 md:hidden">
+          <NotificationBell />
+          <AccountMenu isAdmin={isAdmin} name={meName} />
+        </div>
       </div>
     </header>
     {verificationPending && <div className="border-b border-amber-200 bg-amber-50 px-5 py-3 text-center text-sm font-semibold text-amber-900">Verification pending hai. Verification ke baad account active ho jayega. <a href="/profile" className="underline">Profile kholein</a></div>}
-    <div className="mx-auto max-w-7xl">{children}</div>
-    <nav className="fixed bottom-0 left-0 right-0 z-30 grid grid-cols-5 border-t border-[#dedee4] bg-[#fafaff] px-2 py-2 shadow-[0_-8px_24px_rgba(45,42,50,.08)] sm:hidden">{[{ href: "/feed", label: "Feed", icon: Home }, { href: "/explore", label: "Gigs", icon: BriefcaseBusiness }, { href: "/saved", label: "Saved", icon: Grid2X2 }, { href: "/network", label: "Network", icon: Users }, { href: "/messages", label: "Messages", icon: MessageCircle }].map(({ href, label, icon: Icon }) => <Link key={href} href={href} className={`flex flex-col items-center gap-1 py-1 text-[10px] ${active === label || (active === "My feed" && label === "Feed") ? "text-[#403653]" : "text-[#9b9ba4]"}`}><Icon className="h-6 w-6" /><span>{label}</span></Link>)}</nav>
+    <div className="mx-auto max-w-[1200px]">{children}</div>
+    <nav aria-label="Mobile" className="fixed bottom-0 left-0 right-0 z-30 grid grid-cols-5 border-t border-[#e3ddd0] bg-[#fbf9f4] px-2 py-2 shadow-[0_-8px_24px_rgba(61,47,69,.08)] md:hidden">{[{ href: "/feed", label: "Home", icon: Home, match: ["My feed", "Feed", "Home"] }, { href: "/network", label: "Network", icon: Users, match: ["My network", "Network"] }, { href: "/opportunities", label: "Opportunities", icon: BriefcaseBusiness, match: ["Opportunities"] }, { href: "/messages", label: "Messaging", icon: MessageCircle, match: ["Messages", "Messaging"] }, { href: "/profile", label: "Me", icon: Users, match: ["Profile", "Me"] }].map(({ href, label, icon: Icon, match }) => <Link key={href} href={href} className={`flex flex-col items-center gap-1 py-1 text-[10px] font-semibold ${match.includes(active) ? "text-[#3d2f45]" : "text-[#9b9ba4]"}`}><Icon className="h-6 w-6" /><span>{label}</span></Link>)}</nav>
     {menuOpen && <div className="fixed inset-0 z-50 bg-[#29242f]/45" onClick={() => setMenuOpen(false)}><aside onClick={(event) => event.stopPropagation()} className="flex h-full w-[min(84vw,396px)] flex-col overflow-y-auto bg-[#29242f] px-7 py-8 text-[#f4f0e9] shadow-2xl">
       <div className="mb-9 flex items-start justify-between"><div><div className="flex items-center gap-3 text-3xl font-semibold">◉ <span>talaash<span className="text-[#d6cba3]">.</span></span></div><p className="mt-3 pl-10 text-[10px] uppercase tracking-[.2em] text-[#afa8bd]">Turn your skills into opportunity.</p></div><button onClick={() => setMenuOpen(false)} aria-label="Close menu"><X className="h-6 w-6" /></button></div>
       <p className="mb-3 text-[10px] uppercase tracking-[.22em] text-[#aaa1b5]">My workspace</p>

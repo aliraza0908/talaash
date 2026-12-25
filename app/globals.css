@@ -41,3 +41,17 @@ button, input, textarea { font: inherit; }
 :focus-visible { outline: 3px solid #756548; outline-offset: 2px; border-radius: 4px; }
 img { max-width: 100%; }
 @media (prefers-reduced-motion: reduce) { * { animation-duration: .01ms !important; transition-duration: .01ms !important; } }
+
+/* Save as PDF (CV): print only the clean CV block from the profile page */
+@media print {
+  body * { visibility: hidden; }
+  .cv-print, .cv-print * { visibility: visible; }
+  .cv-print {
+    display: block !important;
+    position: absolute; inset: 0; padding: 40px;
+    font-family: Georgia, serif; color: #1c1a20; background: #fff;
+  }
+  .cv-print h1 { font-size: 28px; margin: 0 0 4px; }
+  .cv-print h2 { font-size: 15px; text-transform: uppercase; letter-spacing: .08em; margin: 22px 0 6px; color: #3d2f45; border-bottom: 1px solid #d9d4cc; padding-bottom: 4px; }
+  .cv-print p { font-size: 13px; line-height: 1.6; margin: 4px 0; }
+}

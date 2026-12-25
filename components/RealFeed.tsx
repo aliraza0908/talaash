@@ -16,6 +16,8 @@ import {
   MessageCircle,
   MoreHorizontal,
   Network,
+  Newspaper,
+  PencilLine,
   Plus,
   Search,
   Send,
@@ -83,6 +85,11 @@ export default function RealFeed() {
   const [loading, setLoading] = useState(true);
   const [composerOpen, setComposerOpen] = useState(false);
   const [composerType, setComposerType] = useState<PostType>("post");
+  const [composerArticle, setComposerArticle] = useState(false);
+  const [feedTab, setFeedTab] = useState<"foryou" | "network">("foryou");
+  const [sort, setSort] = useState<"top" | "recent">("recent");
+  const [suggestions, setSuggestions] = useState<Person[]>([]);
+  const tabRef = useRef<"foryou" | "network">("foryou");
   const [notice, setNotice] = useState("");
   const [search, setSearch] = useState("");
   const [searchPeople, setSearchPeople] = useState<Person[]>([]);
@@ -97,7 +104,7 @@ export default function RealFeed() {
   const loadPosts = useCallback(async (quiet = false) => {
     if (!quiet) setLoading(true);
     try {
-      const next = await fetchPosts(mineRef.current ? { mine: true } : {});
+      const next = await fetchPosts(mineRef.current ? { mine: true } : tabRef.current === "network" ? { network: true } : {});
       setPosts(next);
       if (!quiet) setError("");
     } catch (err) {
@@ -126,6 +133,12 @@ export default function RealFeed() {
       setAuthChecked(true);
       if (result.error) setError(`Your profile could not be loaded: ${result.error}`);
       await loadPosts();
+      if (result.profile) {
+        try {
+          const payload = await apiFetch<{ users?: unknown[] }>("/api/users/discover");
+          setSuggestions((payload.users || []).map(normalizePerson).filter((person) => person.id && person.connection_status !== "accepted").slice(0, 12));
+        } catch { /* suggestions are extra */ }
+      }
       if (cancelled) return;
       // Deep link: /feed#post-<id> from share / saved.
       const hash = window.location.hash;
@@ -146,7 +159,10 @@ export default function RealFeed() {
     };
   }, [loadPosts]);
 
-  const visiblePosts = filter === "all" ? posts : posts.filter((post) => post.post_type === filter);
+  const filteredPosts = filter === "all" ? posts : posts.filter((post) => post.post_type === filter);
+  const visiblePosts = sort === "top"
+    ? [...filteredPosts].sort((a, b) => (b.likes.length + b.comments.length * 2) - (a.likes.length + a.comments.length * 2) || new Date(b.created_at).getTime() - new Date(a.created_at).getTime())
+    : [...filteredPosts].sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
   const userId = profile?.id || null;
 
   useEffect(() => {
@@ -187,15 +203,48 @@ export default function RealFeed() {
   function removePost(id: string) {
     setPosts((current) => current.filter((post) => post.id !== id));
   }
-  function openComposer(type: PostType) {
+  function openComposer(type: PostType, article = false) {
     if (signedOut || !profile) {
       setNotice("");
       setError("Sign in to publish a post.");
       return;
     }
     setComposerType(type);
+    setComposerArticle(article);
     setComposerOpen(true);
   }
+  function switchTab(tab: "foryou" | "network") {
+    if (tab === feedTab) return;
+    if (tab === "network" && (signedOut || !profile)) { setError("Sign in to see your network feed."); return; }
+    tabRef.current = tab;
+    setFeedTab(tab);
+    void loadPosts();
+  }
+  // Real post impressions: report posts that actually enter the viewport.
+  useEffect(() => {
+    if (!profile || visiblePosts.length === 0) return;
+    const seen = new Set<string>();
+    let timer: number | undefined;
+    const flush = () => {
+      if (!seen.size) return;
+      const ids = [...seen];
+      seen.clear();
+      void fetch("/api/analytics", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ post_ids: ids }) }).catch(() => undefined);
+    };
+    const observer = new IntersectionObserver((entries) => {
+      for (const entry of entries) {
+        if (entry.isIntersecting) {
+          const id = (entry.target as HTMLElement).dataset.postId;
+          if (id) seen.add(id);
+        }
+      }
+      window.clearTimeout(timer);
+      timer = window.setTimeout(flush, 1500);
+    }, { threshold: 0.4 });
+    document.querySelectorAll("[data-post-id]").forEach((el) => observer.observe(el));
+    return () => { observer.disconnect(); window.clearTimeout(timer); flush(); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [profile?.id, visiblePosts.map((post) => post.id).join(",")]);
 
   return (
     <main className="min-h-screen bg-[#f7f7f2] pb-24 text-[#29282d] lg:pb-8">
@@ -309,29 +358,31 @@ export default function RealFeed() {
               </div>
             )}
           </div>
-          <nav className="ml-auto hidden items-center gap-1 lg:flex">
+          <nav aria-label="Primary" className="ml-auto hidden items-center gap-1 lg:flex">
             <HeaderLink href="/feed" icon={<Home />} label="Home" active />
-            <HeaderLink href="/explore" icon={<Sparkles />} label="Gigs" />
             <HeaderLink href="/network" icon={<Network />} label="Network" />
-            <HeaderLink href="/messages" icon={<MessageCircle />} label="Messages" />
-            <div className="flex flex-col items-center">
+            <HeaderLink href="/opportunities" icon={<Sparkles />} label="Opportunities" />
+            <HeaderLink href="/messages" icon={<MessageCircle />} label="Messaging" />
+            <div className="flex min-w-[72px] flex-col items-center">
               <NotificationBell />
               <span className="-mt-1 text-[10px] font-semibold text-[#77747b]">Notifications</span>
             </div>
-          </nav>
-          <div className="flex items-center gap-2">
-            <AccountMenu isAdmin={Boolean(profile?.is_admin)} name={profile?.name} />
-            <div className="lg:hidden">
-              <NotificationBell />
+            <div className="flex min-w-[52px] flex-col items-center">
+              <AccountMenu isAdmin={Boolean(profile?.is_admin)} name={profile?.name} />
+              <span className="-mt-1 text-[10px] font-semibold text-[#77747b]">Me</span>
             </div>
+          </nav>
+          <div className="ml-auto flex items-center gap-2 lg:hidden">
+            <NotificationBell />
+            <AccountMenu isAdmin={Boolean(profile?.is_admin)} name={profile?.name} />
           </div>
         </div>
       </header>
-      <div className="mx-auto grid max-w-[1440px] gap-6 px-4 py-6 sm:px-6 lg:grid-cols-[280px_minmax(0,1fr)_300px] lg:py-8">
-        <aside className="hidden lg:block">
-          <div className="sticky top-24 space-y-4">
+      <div className="mx-auto grid max-w-[1200px] gap-5 px-4 py-5 sm:px-6 lg:grid-cols-[260px_minmax(0,1fr)_300px] lg:py-6">
+        <aside className="min-w-0">
+          <div className="space-y-4 lg:sticky lg:top-24">
             <ProfileCard profile={profile} signedOut={signedOut} />
-            <div className="rounded-2xl border border-slate-200 bg-white p-4 text-sm shadow-sm">
+            <div className="hidden rounded-2xl border border-[#e3ddd0] bg-white p-4 text-sm shadow-sm lg:block">
               <p className="font-bold text-slate-900">Shortcuts</p>
               <a href="/saved" className="mt-4 flex items-center gap-3 text-slate-500 transition hover:text-primary">
                 <Bookmark className="h-4 w-4" />
@@ -365,37 +416,21 @@ export default function RealFeed() {
           </div>
         </aside>
         <section className="min-w-0">
-          <div className="mb-5 overflow-hidden rounded-2xl bg-[#302b36] p-7 text-white shadow-sm sm:p-9">
-            <p className="text-[10px] uppercase tracking-[.22em] text-[#c5b9c9]">A new day. New possibilities.</p>
-            <h2 className="mt-5 max-w-lg text-3xl font-normal leading-tight sm:text-4xl">
-              Your next opportunity
-              <br />
-              <em className="font-serif text-[#d6cba3]">starts right here.</em>
-            </h2>
-            <p className="mt-4 max-w-md text-sm leading-6 text-[#c5bfca]">
-              Your skills could bring someone&apos;s next idea to life.
-            </p>
-          </div>
-          {profile && !mineOnly && <RetentionPanel />}
-          <div className="mb-5 flex items-center justify-between gap-3">
-            <div>
-              <p className="text-xs font-bold uppercase tracking-[.18em] text-primary">Your community</p>
-              <h1 className="mt-1 font-display text-3xl font-bold tracking-tight text-slate-900">
-                {mineOnly ? "My posts" : "Your feed"}
-              </h1>
-              {mineOnly && (
-                <a href="/feed" className="mt-1 inline-block text-xs font-bold text-primary">
-                  Back to full feed
-                </a>
-              )}
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex rounded-full border border-[#e3ddd0] bg-white p-1 shadow-sm" role="tablist" aria-label="Feed">
+              {(["foryou", "network"] as const).map((tab) => (
+                <button key={tab} role="tab" aria-selected={feedTab === tab} onClick={() => switchTab(tab)} className={`rounded-full px-4 py-1.5 text-sm font-bold transition ${feedTab === tab ? "bg-[#3d2f45] text-white" : "text-[#55525b] hover:bg-[#fbf9f4]"}`}>{tab === "foryou" ? "For you" : "Network"}</button>
+              ))}
             </div>
-            <button
-              onClick={() => openComposer("post")}
-              className="flex items-center gap-2 rounded-xl bg-primary px-4 py-3 text-sm font-bold text-white shadow-sm transition hover:-translate-y-0.5 hover:bg-primaryDark"
-            >
-              <Plus className="h-4 w-4" /> <span className="hidden sm:inline">Create post</span>
-            </button>
+            <label className="flex items-center gap-2 text-sm text-[#77747b]">Sort by
+              <select value={sort} onChange={(event) => setSort(event.target.value as "top" | "recent")} className="rounded-lg border border-[#e3ddd0] bg-white px-2 py-1.5 text-sm font-bold text-[#3d2f45] outline-none" aria-label="Sort feed">
+                <option value="recent">Recent</option>
+                <option value="top">Top</option>
+              </select>
+            </label>
           </div>
+          {mineOnly && <p className="mb-4 text-sm font-semibold text-[#55525b]">Showing your posts. <a href="/feed" className="font-bold text-[#4c6b3c] underline">Back to full feed</a></p>}
+          {feedTab === "network" && !mineOnly && <p className="mb-4 text-sm text-[#77747b]">Posts from you, your connections and pages you follow.</p>}
           {authChecked && signedOut && (
             <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-primary/30 bg-primarySoft/40 p-4 text-sm shadow-sm">
               <p className="font-semibold text-slate-700">
@@ -406,39 +441,34 @@ export default function RealFeed() {
               </a>
             </div>
           )}
-          <div className="mb-5 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+          <div className="mb-4 rounded-xl border border-[#e3ddd0] bg-white p-4 shadow-sm">
             <div className="flex items-center gap-3">
               <Avatar author={profile} />
               <button
                 onClick={() => openComposer("post")}
-                className="flex-1 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-left text-sm text-slate-400 transition hover:border-primary"
+                className="flex-1 rounded-full border border-[#c9c4b8] bg-white px-4 py-3 text-left text-sm font-semibold text-[#55525b] transition hover:bg-[#fbf9f4]"
               >
-                What do you want to share?
+                Start a post
               </button>
             </div>
-            <div className="mt-4 flex flex-wrap gap-2 border-t border-slate-100 pt-3">
-              <button onClick={() => openComposer("post")} className="flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold text-slate-600 hover:bg-primarySoft hover:text-primary">
-                <ImagePlus className="h-4 w-4 text-primary" />
-                Photo
+            <div className="mt-3 flex flex-wrap gap-1 border-t border-[#f0ece2] pt-3">
+              <button onClick={() => openComposer("post")} className="flex flex-1 items-center justify-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold text-[#55525b] hover:bg-[#fbf9f4]">
+                <Video className="h-5 w-5 text-[#8fa77a]" /> Video
               </button>
-              <button onClick={() => openComposer("post")} className="flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold text-slate-600 hover:bg-primarySoft hover:text-primary">
-                <Video className="h-4 w-4 text-primary" />
-                Video
+              <button onClick={() => openComposer("post")} className="flex flex-1 items-center justify-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold text-[#55525b] hover:bg-[#fbf9f4]">
+                <ImagePlus className="h-5 w-5 text-[#756548]" /> Photo
               </button>
-              <button onClick={() => openComposer("project")} className="flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold text-slate-600 hover:bg-primarySoft hover:text-primary">
-                <FileImage className="h-4 w-4 text-primary" />
-                Project
+              <button onClick={() => openComposer("post", true)} className="flex flex-1 items-center justify-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold text-[#55525b] hover:bg-[#fbf9f4]">
+                <Newspaper className="h-5 w-5 text-[#5c4a63]" /> Write article
               </button>
-              <button onClick={() => openComposer("gig")} className="flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold text-slate-600 hover:bg-primarySoft hover:text-primary">
-                <Sparkles className="h-4 w-4 text-primary" />
-                Gig
-              </button>
-              <button onClick={() => openComposer("request")} className="flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold text-slate-600 hover:bg-primarySoft hover:text-primary">
-                <Link2 className="h-4 w-4 text-primary" />
-                Request
-              </button>
+            </div>
+            <div className="mt-1 flex flex-wrap gap-1">
+              <button onClick={() => openComposer("project")} className="rounded-lg px-3 py-1.5 text-xs font-bold text-[#77747b] hover:bg-[#fbf9f4] hover:text-[#3d2f45]">Share a project</button>
+              <button onClick={() => openComposer("gig")} className="rounded-lg px-3 py-1.5 text-xs font-bold text-[#77747b] hover:bg-[#fbf9f4] hover:text-[#3d2f45]">Post a gig</button>
+              <button onClick={() => openComposer("request")} className="rounded-lg px-3 py-1.5 text-xs font-bold text-[#77747b] hover:bg-[#fbf9f4] hover:text-[#3d2f45]">Company request</button>
             </div>
           </div>
+          {profile && !mineOnly && <div className="mb-4"><RetentionPanel /></div>}
           <div className="mb-5 flex gap-2 overflow-auto rounded-xl border border-slate-200 bg-white p-1 shadow-sm">
             {filters.map((item) => (
               <button
@@ -499,27 +529,39 @@ export default function RealFeed() {
             </div>
           )}
         </section>
-        <aside className="hidden xl:block">
-          <div className="sticky top-24 space-y-4">
-            <TopGigs />
-            <PeopleYouMayKnow />
+        <aside className="min-w-0">
+          <div className="space-y-4 lg:sticky lg:top-24">
+            <AddToFeed
+              suggestions={suggestions}
+              signedOut={signedOut}
+              onChange={(next) => setSuggestions(next)}
+              onError={setError}
+              onNotice={setNotice}
+            />
+            <div className="rounded-xl border border-[#e3ddd0] bg-white p-5 shadow-sm">
+              <h2 className="font-display text-base font-bold text-[#3d2f45]">Opportunities</h2>
+              <p className="mt-1 text-sm leading-6 text-[#77747b]">Scholarships, internships, jobs and gigs matched to your profile.</p>
+              <a href="/opportunities" className="mt-3 inline-block rounded-full bg-[#3d2f45] px-4 py-2 text-sm font-bold text-white">Explore opportunities</a>
+              <a href="/explore" className="ml-2 mt-3 inline-block rounded-full border border-[#c9c4b8] px-4 py-2 text-sm font-bold text-[#55525b]">Gigs</a>
+            </div>
             <div className="px-2 text-xs leading-5 text-slate-400">
-              About · Community guidelines · Privacy · © 2025 talaash.
+              About · Community guidelines · Privacy · © 2026 talaash.
             </div>
           </div>
         </aside>
       </div>
       <nav className="fixed bottom-0 left-0 right-0 z-30 grid grid-cols-5 border-t border-slate-200 bg-white px-2 py-2 shadow-[0_-8px_24px_rgba(15,23,42,.08)] lg:hidden">
         <MobileLink href="/feed" icon={<Home />} label="Home" active />
-        <MobileLink href="/explore" icon={<Sparkles />} label="Gigs" />
         <MobileLink href="/network" icon={<Network />} label="Network" />
-        <MobileLink href="/messages" icon={<MessageCircle />} label="Messages" />
-        <MobileLink href="/profile" icon={<UserRound />} label="Profile" />
+        <MobileLink href="/opportunities" icon={<Sparkles />} label="Opportunities" />
+        <MobileLink href="/messages" icon={<MessageCircle />} label="Messaging" />
+        <MobileLink href="/profile" icon={<UserRound />} label="Me" />
       </nav>
       {composerOpen && profile && (
         <PostComposer
           user={profile}
           initialType={composerType}
+          article={composerArticle}
           onClose={() => setComposerOpen(false)}
           onCreated={(post) => {
             setPosts((current) => [post, ...current.filter((item) => item.id !== post.id)]);
@@ -580,73 +622,141 @@ function MobileLink({
   );
 }
 function ProfileCard({ profile, signedOut }: { profile: ProfileRow | null; signedOut: boolean }) {
+  const headline = profile?.headline
+    || (profile?.role === "Client"
+      ? [profile.company_type, profile.industry].filter(Boolean).join(" · ") || "Company on Talaash"
+      : [profile?.degree?.replace("Other: ", ""), profile?.semester ? `${profile.semester} semester` : null, profile?.institute?.replace("Other: ", "")].filter(Boolean).join(" · ") || profile?.role || "");
   return (
-    <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-      <div className="h-24 bg-gradient-to-br from-primary to-emerald-900" />
-      <div className="px-5 pb-5">
-        <div className="-mt-9 flex h-[72px] w-[72px] items-center justify-center overflow-hidden rounded-2xl border-4 border-white bg-primarySoft text-2xl font-bold text-primary shadow-sm">
+    <div className="overflow-hidden rounded-xl border border-[#e3ddd0] bg-white shadow-sm">
+      <div className="relative h-16 bg-gradient-to-r from-[#3d2f45] via-[#5c4a63] to-[#8fa77a]">
+        {profile?.cover_url && (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={sizedImage(profile.cover_url, 700)} alt="" className="h-full w-full object-cover" onError={(event) => { event.currentTarget.style.display = "none"; }} />
+        )}
+      </div>
+      <div className="px-5 pb-5 text-center lg:text-left">
+        <a href="/profile" className="relative z-10 mx-auto -mt-9 flex h-[72px] w-[72px] items-center justify-center overflow-hidden rounded-full border-4 border-white bg-[#efe9dc] text-2xl font-bold text-[#3d2f45] shadow-sm lg:mx-0">
           {profile?.avatar_url ? (
             // eslint-disable-next-line @next/next/no-img-element
-            <img onError={(event) => { event.currentTarget.style.display = "none"; }} src={sizedImage(profile.avatar_url, 96)} width={48} height={48} loading="lazy" alt="" className="h-full w-full object-cover" />
+            <img onError={(event) => { event.currentTarget.style.display = "none"; }} src={sizedImage(profile.avatar_url, 144)} width={72} height={72} loading="lazy" alt="" className="h-full w-full object-cover" />
           ) : (
             profile?.name?.slice(0, 1) || "?"
           )}
-        </div>
-        <h2 className="mt-3 font-display text-lg font-bold">
-          {profile?.name || (signedOut ? "Welcome to Talaash" : "Your profile")}
+        </a>
+        <h2 className="mt-2 font-display text-lg font-bold text-[#29282d]">
+          {profile ? <a href="/profile" className="hover:underline">{(profile.role === "Client" && profile.company_name) || profile.name}</a> : signedOut ? "Welcome to Talaash" : "Your profile"}
         </h2>
-        <p className="mt-1 text-xs leading-5 text-slate-500">
-          {profile ? [profile.role === "Client" ? "Company" : profile.role, profile.role === "Client" ? profile.company_name : profile.degree?.replace("Other: ", ""), profile.semester ? `${profile.semester} semester` : null, profile.role === "Client" ? profile.industry : profile.institute?.replace("Other: ", ""), profile.city].filter(Boolean).join(" · ") : "Sign in to share your work and connect."}
-        </p>
+        {profile && headline && <p className="mt-1 text-xs leading-5 text-[#55525b]">{headline}</p>}
+        {profile?.city && <p className="mt-0.5 text-xs text-[#77747b]">{profile.city}</p>}
+        {profile?.open_to && profile.open_to.length > 0 && (
+          <p className="mt-2 inline-block rounded-full bg-[#eef4e8] px-3 py-1 text-xs font-bold text-[#2f5d3a]">
+            {profile.open_to.map((value) => value === "work" ? "Open to work" : value === "internship" ? "Open to internships" : "Open to gigs").join(" · ")}
+          </p>
+        )}
         {profile && (
-          <a
-            href="/profile"
-            className="mt-5 block rounded-lg border border-primary px-3 py-2 text-center text-xs font-bold text-primary transition hover:bg-primary hover:text-white"
-          >
-            Edit profile &amp; photo
-          </a>
+          <div className="mt-4 space-y-1.5 border-t border-[#f0ece2] pt-3 text-left text-sm">
+            <a href="/profile" className="flex items-center justify-between rounded-lg px-2 py-1 font-semibold text-[#55525b] hover:bg-[#fbf9f4]">Profile viewers <span className="font-bold text-[#4c6b3c]">{(profile.dashboard?.profile_views ?? 0).toLocaleString()}</span></a>
+            <a href="/profile" className="flex items-center justify-between rounded-lg px-2 py-1 font-semibold text-[#55525b] hover:bg-[#fbf9f4]">Post impressions <span className="font-bold text-[#4c6b3c]">{(profile.dashboard?.post_impressions ?? 0).toLocaleString()}</span></a>
+            <a href="/network" className="flex items-center justify-between rounded-lg px-2 py-1 font-semibold text-[#55525b] hover:bg-[#fbf9f4]">Connections <span className="font-bold text-[#4c6b3c]">{(profile.connections_count ?? 0).toLocaleString()}</span></a>
+          </div>
+        )}
+        {profile?.role === "Client" && (
+          <a href="/profile" className="mt-3 block rounded-full bg-[#3d2f45] px-3 py-2 text-center text-xs font-bold text-white transition hover:bg-[#2e2336]">Manage company page</a>
+        )}
+        {profile && profile.role !== "Client" && (
+          <a href="/profile" className="mt-3 block rounded-full border border-[#3d2f45] px-3 py-2 text-center text-xs font-bold text-[#3d2f45] transition hover:bg-[#efe9dc]">View my profile</a>
         )}
         {!profile && (
-          <a
-            href="/auth"
-            className="mt-4 block rounded-lg bg-primary px-3 py-2 text-center text-xs font-bold text-white transition hover:bg-primaryDark"
-          >
-            Sign in to interact
-          </a>
+          <a href="/auth" className="mt-4 block rounded-full bg-[#3d2f45] px-3 py-2 text-center text-xs font-bold text-white transition hover:bg-[#2e2336]">Sign in to interact</a>
         )}
       </div>
     </div>
   );
 }
-function TopGigs() {
+
+function AddToFeed({
+  suggestions, signedOut, onChange, onError, onNotice,
+}: {
+  suggestions: Person[];
+  signedOut: boolean;
+  onChange: (next: Person[]) => void;
+  onError: (message: string) => void;
+  onNotice: (message: string) => void;
+}) {
+  const [busyId, setBusyId] = useState("");
+  const shown = suggestions.slice(0, 5);
+  async function act(person: Person) {
+    if (busyId) return;
+    setBusyId(person.id);
+    try {
+      if (person.role === "Client") {
+        if (person.is_following) {
+          await apiFetch(`/api/follows?user=${person.id}`, { method: "DELETE" });
+          onChange(suggestions.map((row) => row.id === person.id ? { ...row, is_following: false } : row));
+          onNotice(`Unfollowed ${person.company_name || person.name}.`);
+        } else {
+          await apiFetch("/api/follows", { method: "POST", body: JSON.stringify({ user_id: person.id }) });
+          onChange(suggestions.map((row) => row.id === person.id ? { ...row, is_following: true } : row));
+          onNotice(`Following ${person.company_name || person.name}. Their posts will appear in your Network feed.`);
+        }
+      } else {
+        await apiFetch("/api/connections", { method: "POST", body: JSON.stringify({ receiver_id: person.id }) });
+        onChange(suggestions.map((row) => row.id === person.id ? { ...row, connection_status: "pending_sent" } : row));
+        onNotice(`Connection request sent to ${person.name}.`);
+      }
+      onError("");
+    } catch (err) {
+      onError(errorMessage(err, "That could not be done. Please try again."));
+    } finally {
+      setBusyId("");
+    }
+  }
   return (
-    <div id="gigs" className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-      <h2 className="font-display text-lg font-bold">Gigs</h2>
-      <p className="mt-2 text-sm leading-6 text-slate-500">
-        Services posted by students and fresh graduates appear here and in Explore.
-      </p>
-      <a href="/explore" className="mt-4 inline-block rounded-lg bg-primary px-4 py-2 text-sm font-bold text-white">
-        Explore gigs
-      </a>
+    <div className="rounded-xl border border-[#e3ddd0] bg-white p-5 shadow-sm">
+      <h2 className="font-display text-base font-bold text-[#3d2f45]">Add to your feed</h2>
+      {signedOut ? (
+        <p className="mt-2 text-sm leading-6 text-[#77747b]">Sign in to follow companies and connect with students.</p>
+      ) : shown.length === 0 ? (
+        <p className="mt-2 text-sm leading-6 text-[#77747b]">No new suggestions right now. <a href="/network" className="font-bold text-[#4c6b3c] underline">Browse the network</a> to find people and companies.</p>
+      ) : (
+        <div className="mt-3 space-y-3">
+          {shown.map((person) => (
+            <div key={person.id} className="flex items-start gap-3">
+              <a href={`/u/${person.username || person.id}`} className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-full bg-[#eff0df] font-bold text-[#756548]">
+                {person.avatar_url ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={sizedImage(person.avatar_url, 88)} alt="" className="h-full w-full object-cover" onError={(event) => { event.currentTarget.style.display = "none"; }} />
+                ) : (person.company_name || person.name).slice(0, 1)}
+              </a>
+              <div className="min-w-0 flex-1">
+                <a href={`/u/${person.username || person.id}`} className="block truncate text-sm font-bold hover:underline">{person.company_name || person.name}</a>
+                <p className="line-clamp-2 text-xs leading-5 text-[#77747b]">
+                  {person.headline || (person.role === "Client"
+                    ? [person.industry, person.city].filter(Boolean).join(" · ") || "Company"
+                    : [person.degree?.replace("Other: ", ""), person.institute?.replace("Other: ", ""), person.city].filter(Boolean).join(" · ") || person.role)}
+                </p>
+                {person.role === "Client" && typeof person.follower_count === "number" && (
+                  <p className="text-[11px] text-[#9b989e]">{person.follower_count.toLocaleString()} follower{person.follower_count === 1 ? "" : "s"}</p>
+                )}
+                <button
+                  type="button"
+                  disabled={busyId === person.id || person.connection_status?.startsWith("pending")}
+                  onClick={() => void act(person)}
+                  className="mt-1.5 inline-flex items-center gap-1 rounded-full border border-[#c9c4b8] px-3 py-1 text-xs font-bold text-[#55525b] transition hover:bg-[#fbf9f4] disabled:opacity-60"
+                >
+                  {busyId === person.id ? <LoaderCircle className="h-3.5 w-3.5 animate-spin" /> : <Plus className="h-3.5 w-3.5" />}
+                  {person.role === "Client" ? (person.is_following ? "Following" : "Follow") : person.connection_status?.startsWith("pending") ? "Requested" : "Connect"}
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+      <a href="/network" className="mt-4 block text-center text-sm font-bold text-[#4c6b3c] hover:underline">View all recommendations</a>
     </div>
   );
 }
-function PeopleYouMayKnow() {
-  return (
-    <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-      <h2 className="font-display text-lg font-bold">Your network</h2>
-      <p className="mt-2 text-sm leading-6 text-slate-500">
-        Find students and companies, follow company pages, and send connection requests.
-      </p>
-      <a
-        href="/network"
-        className="mt-4 inline-block rounded-lg border border-primary px-4 py-2 text-sm font-bold text-primary"
-      >
-        Open network
-      </a>
-    </div>
-  );
-}
+
 function EmptyState({
   signedOut,
   mineOnly,
@@ -845,6 +955,7 @@ function PostCard({
 
   return (
     <motion.article
+      data-post-id={post.id}
       id={`post-${post.id}`}
       layout
       initial={{ opacity: 0, y: 12 }}
@@ -1093,11 +1204,13 @@ function Avatar({ author }: { author: Author | ProfileRow | null | undefined }) 
 function PostComposer({
   user,
   initialType,
+  article = false,
   onClose,
   onCreated,
 }: {
   user: ProfileRow;
   initialType: PostType;
+  article?: boolean;
   onClose: () => void;
   onCreated: (post: Post) => void;
 }) {
@@ -1153,8 +1266,8 @@ function PostComposer({
     event.preventDefault();
     if (saving) return;
     setError("");
-    if (!body.trim() || (postType !== "post" && !title.trim())) {
-      setError("Add the content and a title for this post type.");
+    if (!body.trim() || ((postType !== "post" || article) && !title.trim())) {
+      setError(article ? "Add an article title and write your article." : "Add the content and a title for this post type.");
       return;
     }
     if ((postType === "gig" || postType === "request") && price && Number(price) < 0) {
@@ -1226,7 +1339,7 @@ function PostComposer({
         <div className="flex items-center justify-between">
           <div>
             <p className="text-xs font-bold uppercase tracking-[.18em] text-emerald-700">Create</p>
-            <h2 className="font-display text-2xl font-bold">Share with the community</h2>
+            <h2 className="font-display text-2xl font-bold">{article ? "Write an article" : "Share with the community"}</h2>
           </div>
           <button type="button" onClick={onClose} aria-label="Close">
             <X className="h-5 w-5 text-slate-400" />
@@ -1246,12 +1359,12 @@ function PostComposer({
             </button>
           ))}
         </div>
-        {postType !== "post" && (
+        {(postType !== "post" || article) && (
           <input
             maxLength={120}
             value={title}
             onChange={(event) => setTitle(event.target.value)}
-            placeholder={`${typeLabels[postType]} title`}
+            placeholder={article ? "Article title" : `${typeLabels[postType]} title`}
             className="mt-5 w-full rounded-xl border border-slate-200 px-4 py-3 text-sm outline-none focus:border-emerald-600"
           />
         )}

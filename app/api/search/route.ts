@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { connectDb } from "@/lib/server/db";
 import { Connection, Post, SavedPost, User } from "@/lib/server/models";
+import { SearchAppearance, pktDay } from "@/lib/server/analytics-models";
 import { getAuthUser, serverError } from "@/lib/server/http";
 import { escapeRegex, serializePost } from "@/lib/server/serialize";
 import { LIMITS } from "@/lib/limits";
@@ -26,7 +27,7 @@ export async function GET(request: Request) {
       studentVerificationStatus: { $nin: ["pending", "rejected"] },
       $or: [{ name: pattern }, { institute: pattern }, { skills: pattern }, { companyName: pattern }, { industry: pattern }, { city: pattern }],
     })
-      .select("name role avatarUrl verified institute degree semester cgpa skills companyName companyType industry city")
+      .select("name role avatarUrl verified institute degree semester cgpa skills companyName companyType industry city username headline")
       .sort({ createdAt: -1 })
       .limit(20)
       .lean();
@@ -71,6 +72,22 @@ export async function GET(request: Request) {
       }
     }
 
+    // Real search appearances for the private dashboard: one row per
+    // searcher -> appeared member per day. Best-effort, never blocks search.
+    if (me && people.length) {
+      const day = pktDay();
+      const ops = people
+        .filter((user: Record<string, unknown>) => String(user._id) !== me.id)
+        .map((user: Record<string, unknown>) => ({
+          updateOne: {
+            filter: { searcherId: me.id, viewedId: user._id, day },
+            update: { $setOnInsert: { searcherId: me.id, viewedId: user._id, day } },
+            upsert: true,
+          },
+        }));
+      if (ops.length) await SearchAppearance.bulkWrite(ops, { ordered: false }).catch(() => undefined);
+    }
+
     return NextResponse.json({
       people: people.map((user: Record<string, unknown>) => ({
         id: String(user._id),
@@ -87,6 +104,8 @@ export async function GET(request: Request) {
         industry: user.industry || null,
         city: user.city || null,
         skills: user.skills || [],
+        username: user.username || null,
+        headline: user.headline || null,
         connection_status: connectionByOther.get(String(user._id)) || "none",
       })),
       posts: await (async () => {

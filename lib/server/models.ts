@@ -74,6 +74,23 @@ const userSchema = new Schema({
   blockedUsers: { type: [{ type: Schema.Types.ObjectId, ref: "User" }], default: [] },
   gender: { type: String, enum: ["female", "male", "other", null], default: null },
   province: { type: String, maxlength: 60 },
+  // LinkedIn-style profile (25 Dec 2026): public username /u/<username>,
+  // headline, cover banner, Open-to toggles, services, certifications.
+  username: { type: String, lowercase: true, trim: true, maxlength: 30, unique: true, sparse: true, index: true },
+  headline: { type: String, maxlength: 160 },
+  coverUrl: { type: String, maxlength: LIMITS.avatarUrl },
+  openTo: { type: [{ type: String, enum: ["work", "internship", "gigs"] }], default: [] },
+  services: { type: [{ type: String, maxlength: 60 }], default: [] },
+  certifications: {
+    type: [{
+      name: { type: String, required: true, maxlength: 120 },
+      issuer: { type: String, maxlength: 120 },
+      issued: { type: String, maxlength: 40 },
+      credentialId: { type: String, maxlength: 80 },
+      url: { type: String, maxlength: 300 },
+    }],
+    default: [],
+  },
 }, { timestamps: true });
 
 // One roll number, one account per institute. Partial: only card students
