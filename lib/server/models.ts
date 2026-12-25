@@ -113,7 +113,7 @@ const userSchema = new Schema({
   hiddenPostIds: { type: [{ type: Schema.Types.ObjectId, ref: "Post" }], default: [] },
   savedOppIds: { type: [{ type: Schema.Types.ObjectId, ref: "Opportunity" }], default: [] },
   dismissedOppIds: { type: [{ type: Schema.Types.ObjectId, ref: "Opportunity" }], default: [] },
-  oppPrefs: { types: { type: [{ type: String, enum: ["scholarship","internship","job","gig"] }], default: [] }, keywords: { type: String, maxlength: 200 }, alerts: { type: Boolean, default: false } },
+  oppPrefs: { types: { type: [{ type: String, enum: ["scholarship","internship","job","gig"] }], default: [] }, keywords: { type: String, maxlength: 200 }, alerts: { type: Boolean, default: false }, deadlineReminders: { type: Boolean, default: true }, whatsappReminders: { type: Boolean, default: false } },
 }, { timestamps: true });
 
 // One roll number, one account per institute. Partial: only card students
@@ -304,7 +304,11 @@ const oppApplicationSchema = new Schema({
   opportunityId: { type: Schema.Types.ObjectId, ref: "Opportunity", required: true, index: true },
   applicantId: { type: Schema.Types.ObjectId, ref: "User", required: true, index: true },
   coverNote: { type: String, maxlength: 1000 },
-  status: { type: String, enum: ["applied", "shortlisted", "rejected", "accepted", "withdrawn"], default: "applied", index: true },
+  status: { type: String, enum: ["applied", "viewed", "shortlisted", "rejected", "accepted", "withdrawn"], default: "applied", index: true },
+  // Application tracker: every status change with its time, so the
+  // student can see exactly where their application has reached.
+  viewedAt: { type: Date, default: null },
+  statusHistory: { type: [{ status: { type: String, maxlength: 20 }, at: { type: Date, default: Date.now } }], default: [] },
 }, { timestamps: true });
 oppApplicationSchema.index({ opportunityId: 1, applicantId: 1 }, { unique: true });
 
@@ -328,3 +332,13 @@ export const Report = models.Report || model("Report", reportSchema);
 export const Opportunity = models.Opportunity || model("Opportunity", opportunitySchema);
 export const OpportunityApplication = models.OpportunityApplication || model("OpportunityApplication", oppApplicationSchema);
 export const OpportunityReport = models.OpportunityReport || model("OpportunityReport", oppReportSchema);
+
+// Deadline reminders already sent (2-day and 1-day windows), so the
+// daily cron never reminds the same student twice about one deadline.
+const deadlineReminderSchema = new Schema({
+  userId: { type: Schema.Types.ObjectId, ref: "User", required: true, index: true },
+  opportunityId: { type: Schema.Types.ObjectId, ref: "Opportunity", required: true, index: true },
+  windowDays: { type: Number, enum: [1, 2], required: true },
+}, { timestamps: true });
+deadlineReminderSchema.index({ userId: 1, opportunityId: 1, windowDays: 1 }, { unique: true });
+export const DeadlineReminder = models.DeadlineReminder || model("DeadlineReminder", deadlineReminderSchema);
