@@ -12,6 +12,8 @@ export type Author = {
   name: string;
   role: string;
   company_name?: string | null;
+  headline?: string | null;
+  institute?: string | null;
   avatar_url: string | null;
   verified?: boolean;
 };
@@ -123,6 +125,8 @@ export function normalizeAuthor(raw: unknown): Author {
     name: strOrNull(r.name) || "Talaash member",
     role: strOrNull(r.role) || "Member",
     company_name: strOrNull(r.company_name ?? r.companyName),
+    headline: strOrNull(r.headline),
+    institute: strOrNull(r.institute),
     avatar_url: strOrNull(r.avatar_url ?? r.avatarUrl),
     verified: Boolean(r.verified),
   };

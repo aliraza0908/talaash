@@ -15,7 +15,7 @@ export async function GET() {
       .populate({
         path: "postId",
         populate: [
-          { path: "authorId", select: "name role avatarUrl verified institute companyName studentVerificationMethod studentVerificationStatus" },
+          { path: "authorId", select: "name role avatarUrl verified institute degree semester headline companyName companyType industry studentVerificationMethod studentVerificationStatus" },
           { path: "comments.authorId", select: "name role avatarUrl" },
         ],
       })

@@ -31,7 +31,7 @@ export async function GET(request: Request) {
       Post.find({})
         .sort({ createdAt: -1 })
         .limit(20)
-        .populate("authorId", "name role avatarUrl verified institute studentVerificationMethod studentVerificationStatus")
+        .populate("authorId", "name role avatarUrl verified institute degree semester headline companyName companyType industry studentVerificationMethod studentVerificationStatus")
         .populate("comments.authorId", "name role avatarUrl")
       .populate("likes", "name avatarUrl")
         .lean(),

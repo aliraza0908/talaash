@@ -12,7 +12,6 @@ import SuggestButton from "@/components/SuggestButton";
 import ProfileRetention from "@/components/ProfileRetention";
 
 type Item = { id: string; post_type: string; title: string | null; body: string; price: number | null; created_at: string; skills?: string[]; application_count?: number };
-type ApplicationRow = { id: string; post_id: string; post_title: string | null; post_type: string | null; applicant_id: string; status: string; created_at: string | null; snapshot: Record<string, any> };
 type CompanyOption = { id: string; company_name: string; city: string | null };
 const inputClass = "w-full rounded-xl border border-[#deddd8] bg-white px-4 py-3 text-sm text-[#29282d] outline-none transition focus:border-[#756548]";
 
@@ -35,12 +34,11 @@ export default function ProfilePage({ viewedUserId }: { viewedUserId?: string } 
   const [internships, setInternships] = useState<StudentInternship[]>([]);
   const [affiliations, setAffiliations] = useState<Affiliation[]>([]);
   const [companies, setCompanies] = useState<CompanyOption[]>([]);
-  const [applications, setApplications] = useState<{ received: ApplicationRow[]; sent: ApplicationRow[] }>({ received: [], sent: [] });
   const fileRef = useRef<HTMLInputElement>(null);
   const coverRef = useRef<HTMLInputElement>(null);
   const [certifications, setCertifications] = useState<Certification[]>([]);
   const [openTo, setOpenTo] = useState<string[]>([]);
-  const [activityTab, setActivityTab] = useState<"posts" | "comments" | "followers">("posts");
+  const [activityTab, setActivityTab] = useState<"posts" | "comments">("posts");
   const [commentActivity, setCommentActivity] = useState<{ id: string; body: string; created_at: string | null; post_id: string; post_title: string; post_author: { id: string; name: string } | null }[]>([]);
   const [menu, setMenu] = useState<"" | "open" | "add" | "more" | "contact">("");
   const [editOpen, setEditOpen] = useState(false);
@@ -51,7 +49,9 @@ export default function ProfilePage({ viewedUserId }: { viewedUserId?: string } 
   const [connSearch, setConnSearch] = useState("");
   const [connSort, setConnSort] = useState<"recent" | "name">("recent");
   const [activityAll, setActivityAll] = useState(false);
-  const [showAllSections, setShowAllSections] = useState(false);
+  const [expAll, setExpAll] = useState(false);
+  const [eduAll, setEduAll] = useState(false);
+  const [recAll, setRecAll] = useState(false);
   const [featuredDraft, setFeaturedDraft] = useState<{ kind: string; title: string; url: string; post_id: string }>({ kind: "link", title: "", url: "", post_id: "" });
   const [recText, setRecText] = useState("");
   const [similarState, setSimilarState] = useState<Record<string, string>>({});
@@ -110,10 +110,6 @@ export default function ProfilePage({ viewedUserId }: { viewedUserId?: string } 
         if (activityResponse.ok) setCommentActivity((await activityResponse.json()).comments || []);
       } catch { /* comments tab stays empty */ }
       if (targetId === me.id) {
-        try {
-          const appResponse = await fetchWithTimeout("/api/applications");
-          if (appResponse.ok) setApplications(await appResponse.json());
-        } catch { /* applications section stays empty */ }
         if (me.role === "Student") {
           try {
             const companyResponse = await fetchWithTimeout("/api/companies");
@@ -407,15 +403,18 @@ export default function ProfilePage({ viewedUserId }: { viewedUserId?: string } 
     if (!(profile.certifications && profile.certifications.length)) suggested.push({ label: "Add a license or certification", action: () => setEditOpen(true) });
     if (!openTo.length) suggested.push({ label: "Turn on Open to so people know you are available", action: () => setMenu("open") });
   }
+  const postItems = items.filter((item) => item.post_type === "post");
+  const gigItems = items.filter((item) => item.post_type !== "post");
+  const isCompany = profile?.role === "Client";
   const sectionCard = "rounded-xl border border-[#e3ddd0] bg-white p-5 shadow-sm";
   const sectionTitle = "font-display text-lg font-bold text-[#3d2f45]";
 
   return <AppShell active="Profile"><main className="px-4 py-5 pb-28 text-[#29282d] sm:px-6 lg:pb-10">
   <div className="mx-auto grid max-w-[1128px] items-start gap-5 lg:grid-cols-[minmax(0,1fr)_300px]">
-  <div className="min-w-0 space-y-4">
+  <div className="flex min-w-0 flex-col gap-4">
 
     {/* Header card: cover, overlapping photo, headline, counts, actions */}
-    <section className="overflow-hidden rounded-xl border border-[#e3ddd0] bg-white shadow-sm">
+    <section className="order-[0] overflow-hidden rounded-xl border border-[#e3ddd0] bg-white shadow-sm">
       <div className="relative h-32 bg-gradient-to-r from-[#3d2f45] via-[#5c4a63] to-[#8fa77a] sm:h-44">
         {profile?.cover_url && <img src={sizedImage(profile.cover_url, 1400)} alt="Cover photo" className="h-full w-full object-cover" onError={(event) => { event.currentTarget.style.display = "none"; }} />}
         {!profile?.cover_url && <div className="landing-dots absolute inset-0 opacity-60" aria-hidden="true" />}
@@ -442,18 +441,15 @@ export default function ProfilePage({ viewedUserId }: { viewedUserId?: string } 
         <h1 className="mt-2 flex flex-wrap items-center gap-2 text-2xl font-bold text-[#29282d] sm:text-[28px]">
           {displayName}
           {(profile?.verification_badge || profile?.verified) && <span title={profile.verification_badge || "Verified"} className="inline-flex items-center gap-1 rounded-full bg-[#eef4e8] px-2.5 py-1 text-xs font-bold text-[#2f5d3a]"><BadgeCheck className="h-4 w-4" />{profile.verification_badge || "Verified"}</span>}
-          {profile?.profile_complete && <span className="rounded-full bg-[#efe9dc] px-2.5 py-1 text-xs font-bold text-[#756548]">Profile complete</span>}
         </h1>
-        {profile?.role === "Client" && profile.company_name && <p className="mt-0.5 text-sm font-semibold text-[#756548]">Managed by {profile.name}</p>}
         <p className="mt-1 max-w-2xl text-[15px] leading-6 text-[#3c3a40]">{headline}</p>
-        {profile?.affiliations && profile.affiliations.length > 0 && <p className="mt-1 text-sm text-[#55525b]">{profile.affiliations.map((item) => <span key={item.company_id} className="mr-3">{item.role} at <a href={`/u/${item.company_id}`} className="font-bold text-[#3d2f45] hover:underline">{item.company_name || "Company"}</a></span>)}</p>}
         <p className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-[#77747b]">
           {profile?.city && <span className="inline-flex items-center gap-1"><MapPin className="h-4 w-4" />{profile.city}{profile.province ? `, ${profile.province}` : ""}</span>}
           <button type="button" onClick={() => setMenu(menu === "contact" ? "" : "contact")} className="font-bold text-[#4c6b3c] hover:underline">Contact info</button>
-          {profile?.username && <span className="inline-flex items-center gap-1"><Link2 className="h-4 w-4" />talaash.microx.tech/u/{profile.username}</span>}
         </p>
         {menu === "contact" && <div className="mt-3 max-w-md rounded-xl border border-[#e3ddd0] bg-[#fbf9f4] p-4 text-sm">
           <div className="flex items-center justify-between"><p className="font-bold text-[#3d2f45]">Contact info</p>{isOwn && <button type="button" aria-label="Edit contact info" onClick={openEdit} className="rounded-full p-1.5 text-[#55525b] hover:bg-white"><Pencil className="h-4 w-4" /></button>}</div>
+          {profile?.role === "Client" && profile.company_name && <p className="mt-2 text-[#55525b]">Managed by {profile.name}</p>}
           {profile?.website && <p className="mt-2 text-[#55525b]">Website: <a href={profile.website} target="_blank" rel="noreferrer" className="font-semibold text-[#4c6b3c] hover:underline">{profile.website}</a></p>}
           {profile?.birthday_month && profile?.birthday_day && (isOwn || profile.show_birthday) && <p className="mt-1 text-[#55525b]">Birthday: {new Date(2026, profile.birthday_month - 1, profile.birthday_day).toLocaleDateString(undefined, { month: "long", day: "numeric" })}{isOwn && !profile.show_birthday ? " (only you see this)" : ""}</p>}
           <p className="mt-2 text-[#55525b]">Profile: <button type="button" onClick={() => void copyLink()} className="font-semibold text-[#4c6b3c] hover:underline">/u/{profile?.username || profileId}</button></p>
@@ -465,14 +461,10 @@ export default function ProfilePage({ viewedUserId }: { viewedUserId?: string } 
           {!isOwn && profileId && <a href={`/messages?to=${profileId}`} className="mt-3 inline-flex items-center gap-2 rounded-full bg-[#3d2f45] px-4 py-2 text-sm font-bold text-white"><MessageCircle className="h-4 w-4" />Message</a>}
         </div>}
         <p className="mt-2 text-sm">
-          <button type="button" onClick={() => setSheet("connections")} className="font-bold text-[#4c6b3c] hover:underline">{(profile?.connections_count ?? connList.length).toLocaleString()} connection{(profile?.connections_count ?? connList.length) === 1 ? "" : "s"}</button>
-          <span className="mx-2 text-[#c9c4b8]">·</span>
-          <span className="font-bold text-[#4c6b3c]">{(followState?.follower_count ?? profile?.follower_count ?? 0).toLocaleString()} follower{(followState?.follower_count ?? profile?.follower_count ?? 0) === 1 ? "" : "s"}</span>
-          <span className="mx-2 text-[#c9c4b8]">·</span>
-          <span className="text-[#77747b]">{(profile?.following_count ?? 0).toLocaleString()} following</span>
+          {isCompany
+            ? <span className="font-bold text-[#4c6b3c]">{(followState?.follower_count ?? profile?.follower_count ?? 0).toLocaleString()} follower{(followState?.follower_count ?? profile?.follower_count ?? 0) === 1 ? "" : "s"}</span>
+            : <button type="button" onClick={() => setSheet("connections")} className="font-bold text-[#4c6b3c] hover:underline">{(profile?.connections_count ?? connList.length).toLocaleString()} connection{(profile?.connections_count ?? connList.length) === 1 ? "" : "s"}</button>}
         </p>
-        {profile?.work_wanted && <p className="mt-2 max-w-2xl text-sm leading-6 text-[#55525b]"><strong>Looking for:</strong> {profile.work_wanted}</p>}
-        {profile?.role === "Student" && typeof profile.cgpa === "number" && <p className="mt-2 inline-flex rounded-full bg-[#efe9dc] px-3 py-1 text-xs font-bold text-[#756548]">CGPA {profile.cgpa.toFixed(2)}</p>}
 
         {/* Action buttons */}
         <div className="relative mt-4 flex flex-wrap items-center gap-2">
@@ -488,14 +480,14 @@ export default function ProfilePage({ viewedUserId }: { viewedUserId?: string } 
             <div className="relative">
               <button type="button" onClick={() => setMenu(menu === "add" ? "" : "add")} className="inline-flex items-center gap-1.5 rounded-full border border-[#3d2f45] px-4 py-2 text-sm font-bold text-[#3d2f45] transition hover:bg-[#efe9dc]"><Plus className="h-4 w-4" />Add section</button>
               {menu === "add" && <div className="absolute left-0 top-11 z-20 w-64 rounded-xl border border-[#e3ddd0] bg-white p-2 shadow-xl">
-                {[["About & headline", "#about"], ["Featured", "#featured"], ["Services", "#services"], ["Experience", "#experience"], ["Education", "#education"], ["Licenses & certifications", "#certifications"], ["Projects", "#projects"], ["Accomplishments", "#accomplishments"], ["Recommendations", "#recommendations"], ["Skills", "#skills"]].map(([label, href]) => <button key={href} type="button" onClick={() => { setMenu(""); setEditOpen(true); window.setTimeout(() => document.querySelector(href)?.scrollIntoView({ behavior: "smooth" }), 80); }} className="block w-full rounded-lg px-3 py-2 text-left text-sm font-semibold hover:bg-[#fbf9f4]">{label}</button>)}
+                {[["About & headline", "#about"], ["Featured", "#featured"], ["Services", "#services"], ["Experience", "#experience"], ["Education", "#education"], ["Skills", "#skills"], ["Projects", "#projects"], ["Licenses & certifications", "#certifications"], ["Recommendations", "#recommendations"]].map(([label, href]) => <button key={href} type="button" onClick={() => { setMenu(""); openEdit(); }} className="block w-full rounded-lg px-3 py-2 text-left text-sm font-semibold hover:bg-[#fbf9f4]">{label}</button>)}
               </div>}
             </div>
             <button type="button" onClick={() => { setEditOpen(!editOpen); if (!editOpen) window.setTimeout(() => document.querySelector("#edit-profile")?.scrollIntoView({ behavior: "smooth" }), 80); }} className="inline-flex items-center gap-1.5 rounded-full border border-[#c9c4b8] px-4 py-2 text-sm font-bold text-[#55525b] transition hover:bg-[#fbf9f4]"><Sparkles className="h-4 w-4 text-[#756548]" />{editOpen ? "Close editor" : "Enhance / Edit profile"}</button>
           </> : profileId && <>
-            <button type="button" onClick={() => void connect()} disabled={connectionStatus !== null} className="inline-flex items-center gap-1.5 rounded-full bg-[#3d2f45] px-4 py-2 text-sm font-bold text-white transition hover:bg-[#2e2336] disabled:opacity-60"><UserPlus className="h-4 w-4" />{connectionStatus || "Connect"}</button>
+            {!isCompany && <button type="button" onClick={() => void connect()} disabled={connectionStatus !== null} className="inline-flex items-center gap-1.5 rounded-full bg-[#3d2f45] px-4 py-2 text-sm font-bold text-white transition hover:bg-[#2e2336] disabled:opacity-60"><UserPlus className="h-4 w-4" />{connectionStatus || "Connect"}</button>}
             <a href={`/messages?to=${profileId}`} className="inline-flex items-center gap-1.5 rounded-full border border-[#3d2f45] px-4 py-2 text-sm font-bold text-[#3d2f45] transition hover:bg-[#efe9dc]"><MessageCircle className="h-4 w-4" />Message</a>
-            {profile?.role === "Client" && <button type="button" onClick={() => void toggleFollow()} disabled={followBusy} className={`rounded-full px-4 py-2 text-sm font-bold disabled:opacity-60 ${followState?.is_following ? "bg-[#eef4e8] text-[#2f5d3a]" : "border border-[#c9c4b8] text-[#55525b] hover:bg-[#fbf9f4]"}`}>{followBusy ? "..." : followState?.is_following ? "Following" : "Follow"}</button>}
+            {profile?.role === "Client" && <button type="button" onClick={() => void toggleFollow()} disabled={followBusy} className={`rounded-full px-4 py-2 text-sm font-bold disabled:opacity-60 ${followState?.is_following ? "bg-[#eef4e8] text-[#2f5d3a]" : "bg-[#3d2f45] text-white hover:bg-[#2e2336]"}`}>{followBusy ? "..." : followState?.is_following ? "Following" : "Follow"}</button>}
             {profile?.role === "Client" && followState?.is_following && <button type="button" onClick={async () => { const r = await fetchWithTimeout("/api/follows", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ user_id: profileId, muted: !followState.muted }) }); if (r.ok) { const d = await r.json(); setFollowState({ ...followState, muted: d.muted }); setNotice(d.muted ? "Post notifications muted for this company." : "Post notifications on for this company."); } }} className="rounded-full border border-[#c9c4b8] px-4 py-2 text-sm font-bold text-[#55525b]">{followState.muted ? "Unmute posts" : "Mute posts"}</button>}
           </>}
           <div className="relative">
@@ -516,13 +508,13 @@ export default function ProfilePage({ viewedUserId }: { viewedUserId?: string } 
       </div>
     </section>
 
-    {error && <p className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm font-semibold text-red-700">{error}</p>}
-    {notice && <p className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm font-semibold text-emerald-800">{notice}</p>}
-    {isOwn && profile?.role === "Client" && profile.company_status === "pending" && <p className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm font-semibold text-amber-900">Your company page is waiting for Talaash approval. You can complete your page now; posting opportunities and gigs opens after approval.</p>}
-    {isOwn && profile?.role === "Client" && profile.company_status === "rejected" && <p className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm font-semibold text-red-700">Your company page was not approved. Complete your page details and contact Talaash.</p>}
+    {error && <p className="order-[1] rounded-xl border border-red-200 bg-red-50 p-4 text-sm font-semibold text-red-700">{error}</p>}
+    {notice && <p className="order-[1] rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm font-semibold text-emerald-800">{notice}</p>}
+    {isOwn && profile?.role === "Client" && profile.company_status === "pending" && <p className="order-[1] rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm font-semibold text-amber-900">Your company page is waiting for Talaash approval. You can complete your page now; posting opportunities and gigs opens after approval.</p>}
+    {isOwn && profile?.role === "Client" && profile.company_status === "rejected" && <p className="order-[1] rounded-xl border border-red-200 bg-red-50 p-4 text-sm font-semibold text-red-700">Your company page was not approved. Complete your page details and contact Talaash.</p>}
 
     {/* Open to card */}
-    {(profile?.open_to && profile.open_to.length > 0) && <section className="rounded-xl border border-[#cfe0c0] bg-[#eef4e8] p-5 shadow-sm">
+    {(profile?.open_to && profile.open_to.length > 0) && <section className="order-[2] rounded-xl border border-[#cfe0c0] bg-[#eef4e8] p-5 shadow-sm">
       <h2 className="font-display text-base font-bold text-[#2f5d3a]">{profile.open_to.map((value) => openToLabels[value] || value).join(" · ")}</h2>
       <p className="mt-1 text-sm text-[#4c6b3c]">{profile.work_wanted || "This member is available for new opportunities on Talaash."}</p>
       {!isOwn && profileId && <a href={`/messages?to=${profileId}`} className="mt-3 inline-block rounded-full bg-[#2f5d3a] px-4 py-2 text-sm font-bold text-white">Message about an opportunity</a>}
@@ -530,26 +522,34 @@ export default function ProfilePage({ viewedUserId }: { viewedUserId?: string } 
     </section>}
 
     {/* Suggested for you + Dashboard (private, own profile) */}
-    {isOwn && suggested.length > 0 && <section className={sectionCard}>
-      <h2 className={sectionTitle}>Suggested for you</h2>
-      <p className="mt-1 text-sm text-[#77747b]">Private to you. Stronger profiles get found and hired faster.</p>
+    {isOwn && <section className={`${sectionCard} order-[4]`} aria-label="Private to you">
+      <h2 className={sectionTitle}>Private to you</h2>
+      <p className="mt-1 text-sm text-[#77747b]">Only you see this card. Stronger profiles get found and hired faster.</p>
+      {suggested.length > 0 && <div className="mt-4">
+      <h3 className="font-display text-base font-bold text-[#3d2f45]">Suggested for you</h3>
       <div className="mt-3 space-y-2">{suggested.slice(0, 4).map((item) => <button key={item.label} type="button" onClick={item.action} className="flex w-full items-center justify-between gap-3 rounded-xl bg-[#fbf9f4] px-4 py-3 text-left text-sm font-semibold text-[#3d2f45] transition hover:bg-[#efe9dc]">{item.label}<Pencil className="h-4 w-4 shrink-0 text-[#756548]" /></button>)}</div>
-    </section>}
-    {isOwn && profile?.dashboard && <section className={sectionCard}>
-      <h2 className={sectionTitle}>Analytics</h2>
-      <p className="mt-1 text-sm text-[#77747b]">Private to you · last 90 days · real tracked counts, one per member per day.</p>
+      </div>}
+    {isOwn && profile?.dashboard && <div className="mt-5 border-t border-[#efeee9] pt-5">
+      <h3 className="font-display text-base font-bold text-[#3d2f45]">Analytics</h3>
+      <p className="mt-1 text-sm text-[#77747b]">Last 90 days · real tracked counts, one per member per day.</p>
       <div className="mt-4 grid gap-3 sm:grid-cols-3">
         <button type="button" onClick={() => { setAnalyticsTab("views"); setSheet("analytics"); }} className="rounded-xl bg-[#fbf9f4] p-4 text-left transition hover:bg-[#efe9dc]"><Eye className="h-5 w-5 text-[#756548]" /><p className="mt-2 text-2xl font-bold text-[#3d2f45]">{profile.dashboard.profile_views.toLocaleString()}</p><p className="text-sm font-semibold text-[#55525b]">Profile views</p><p className="mt-1 text-xs text-[#77747b]">Members who opened your profile. Tap to see who.</p></button>
         <button type="button" onClick={() => { setAnalyticsTab("impressions"); setSheet("analytics"); }} className="rounded-xl bg-[#fbf9f4] p-4 text-left transition hover:bg-[#efe9dc]"><TrendingUp className="h-5 w-5 text-[#756548]" /><p className="mt-2 text-2xl font-bold text-[#3d2f45]">{profile.dashboard.post_impressions.toLocaleString()}</p><p className="text-sm font-semibold text-[#55525b]">Post impressions</p><p className="mt-1 text-xs text-[#77747b]">Times your posts appeared in feeds. Tap for posts.</p></button>
         <button type="button" onClick={() => { setAnalyticsTab("search"); setSheet("analytics"); }} className="rounded-xl bg-[#fbf9f4] p-4 text-left transition hover:bg-[#efe9dc]"><Search className="h-5 w-5 text-[#756548]" /><p className="mt-2 text-2xl font-bold text-[#3d2f45]">{profile.dashboard.search_appearances.toLocaleString()}</p><p className="text-sm font-semibold text-[#55525b]">Search appearances</p><p className="mt-1 text-xs text-[#77747b]">Times you appeared in search results. Tap to see who searched.</p></button>
       </div>
+    </div>}
+    {isOwn && profile && (() => { const checks = profile.role === "Client" ? [profile.avatar_url, profile.description, profile.city, profile.company_name, profile.company_type, profile.industry] : [profile.avatar_url, profile.bio, profile.city, profile.skills?.length, profile.institute, profile.degree, profile.semester, profile.projects?.length]; const done = checks.filter(Boolean).length; const pct = Math.round((done / checks.length) * 100); return <div className="mt-5 border-t border-[#efeee9] pt-5"><div className="flex items-center justify-between"><strong className="font-display text-base font-bold text-[#3d2f45]">Profile completeness</strong><span className="text-sm font-bold text-[#756548]">{pct}%</span></div><div className="mt-2 h-2 overflow-hidden rounded-full bg-[#efeee9]"><div className="h-full rounded-full bg-[#756548]" style={{ width: `${pct}%` }} /></div><p className="mt-2 text-xs text-[#77747b]">{pct === 100 ? "Your profile is complete." : profile.role === "Client" ? "Add your logo, description, city, business type and industry so students can trust and find your company." : "Add your photo, intro, city, skills, institute, degree, semester and a project. Your profile is your CV when you apply."}</p></div>; })()}
+      {profile && profileId && <div className="mt-5 border-t border-[#efeee9] pt-5"><ProfileRetention profileId={profileId} isOwn={isOwn} skills={profile.skills || []} variant="private" /></div>}
+      <div className="mt-5 flex flex-wrap gap-2 border-t border-[#efeee9] pt-5">
+        <a href="/applications" className="rounded-full bg-[#3d2f45] px-4 py-2 text-sm font-bold text-white">Applications</a>
+        <a href="/opportunities" className="rounded-full border border-[#c9c4b8] px-4 py-2 text-sm font-bold text-[#55525b] hover:bg-[#fbf9f4]">Opportunities &amp; tracker</a>
+        <a href="/verification" className="rounded-full border border-[#c9c4b8] px-4 py-2 text-sm font-bold text-[#55525b] hover:bg-[#fbf9f4]">Verification checklist</a>
+      </div>
     </section>}
 
-    {isOwn && profile && profile.role === "Student" && !profile.verification_badge && <section className="rounded-xl border border-amber-200 bg-amber-50 p-5 shadow-sm"><h2 className="font-display text-xl font-bold text-amber-950">Student verification</h2>{profile.student_verification_status === "pending" ? <p className="mt-2 text-sm font-semibold text-amber-900">Verification is pending. Your account will be activated after verification.</p> : profile.student_verification_status === "rejected" ? <p className="mt-2 text-sm font-semibold text-red-700">{profile.student_card_rejection_reason || "Your student card was not approved. Please upload a clear photo again."}</p> : <p className="mt-2 text-sm text-amber-900">Upload a photo of your student card. Your account will be activated after verification.</p>}<div className="mt-4 flex flex-wrap items-center gap-3"><input type="file" accept="image/jpeg,image/png,image/webp" onChange={(event) => setCardFile(event.target.files?.[0] || null)} className="text-sm" /><button type="button" disabled={cardBusy || !cardFile} onClick={() => void submitCard()} className="rounded-xl bg-[#756548] px-4 py-2.5 text-sm font-bold text-white disabled:opacity-50">{cardBusy ? "Submitting..." : "Submit student card"}</button>{profile.student_card_submitted && <button type="button" disabled={cardBusy} onClick={() => void deleteCard()} className="rounded-xl border border-red-200 bg-white px-4 py-2.5 text-sm font-bold text-red-700 disabled:opacity-50">Delete card</button>}</div>{!profile.roll_number && <p className="mt-3 text-xs font-semibold text-amber-900">Add and save your roll number in your profile below, then submit your card.</p>}</section>}
-    {isOwn && profile && profile.role === "Student" && profile.verification_badge && profile.student_card_submitted && <section className="rounded-xl border border-[#deddd8] bg-white p-5 shadow-sm"><p className="text-sm font-semibold">A student card photo is saved on your account.</p><button type="button" disabled={cardBusy} onClick={() => void deleteCard()} className="mt-3 rounded-xl border border-red-200 px-4 py-2.5 text-sm font-bold text-red-700 disabled:opacity-50">Delete card</button></section>}
-    {isOwn && profile && (() => { const checks = profile.role === "Client" ? [profile.avatar_url, profile.description, profile.city, profile.company_name, profile.company_type, profile.industry] : [profile.avatar_url, profile.bio, profile.city, profile.skills?.length, profile.institute, profile.degree, profile.semester, profile.projects?.length]; const done = checks.filter(Boolean).length; const pct = Math.round((done / checks.length) * 100); return <section className="rounded-xl border border-[#deddd8] bg-white p-5 shadow-sm"><div className="flex items-center justify-between"><strong>Profile completeness</strong><span className="text-sm font-bold text-[#756548]">{pct}%</span></div><div className="mt-2 h-2 overflow-hidden rounded-full bg-[#efeee9]"><div className="h-full rounded-full bg-[#756548]" style={{ width: `${pct}%` }} /></div><p className="mt-2 text-xs text-[#77747b]">{pct === 100 ? "Your profile is complete." : profile.role === "Client" ? "Add your logo, description, city, business type and industry so students can trust and find your company." : "Add your photo, intro, city, skills, institute, degree, semester and a project. Your profile is your CV when you apply."}</p></section>; })()}
-    {profile && profileId && <ProfileRetention profileId={profileId} isOwn={isOwn} skills={profile.skills || []} />}
-    {isOwn && profile && editOpen && <form id="edit-profile" onSubmit={saveProfile} onChange={(event) => { try { const data = new FormData(event.currentTarget); localStorage.setItem("talaash-profile-draft", JSON.stringify(Object.fromEntries(data.entries()))); } catch { /* ignore */ } }} className="rounded-xl border border-[#deddd8] bg-white p-6 shadow-sm">
+    {isOwn && profile && profile.role === "Student" && !profile.verification_badge && <section className="order-[3] rounded-xl border border-amber-200 bg-amber-50 px-5 py-4 shadow-sm"><h2 className="font-display text-base font-bold text-amber-950">Student verification</h2>{profile.student_verification_status === "pending" ? <p className="mt-2 text-sm font-semibold text-amber-900">Verification is pending. Your account will be activated after verification.</p> : profile.student_verification_status === "rejected" ? <p className="mt-2 text-sm font-semibold text-red-700">{profile.student_card_rejection_reason || "Your student card was not approved. Please upload a clear photo again."}</p> : <p className="mt-2 text-sm text-amber-900">Upload a photo of your student card. Your account will be activated after verification.</p>}<div className="mt-4 flex flex-wrap items-center gap-3"><input type="file" accept="image/jpeg,image/png,image/webp" onChange={(event) => setCardFile(event.target.files?.[0] || null)} className="text-sm" /><button type="button" disabled={cardBusy || !cardFile} onClick={() => void submitCard()} className="rounded-xl bg-[#756548] px-4 py-2.5 text-sm font-bold text-white disabled:opacity-50">{cardBusy ? "Submitting..." : "Submit student card"}</button>{profile.student_card_submitted && <button type="button" disabled={cardBusy} onClick={() => void deleteCard()} className="rounded-xl border border-red-200 bg-white px-4 py-2.5 text-sm font-bold text-red-700 disabled:opacity-50">Delete card</button>}</div>{!profile.roll_number && <p className="mt-3 text-xs font-semibold text-amber-900">Add and save your roll number in your profile below, then submit your card.</p>}</section>}
+    {isOwn && profile && profile.role === "Student" && profile.verification_badge && profile.student_card_submitted && <section className="order-[3] rounded-xl border border-[#deddd8] bg-white px-5 py-4 shadow-sm"><p className="text-sm font-semibold">A student card photo is saved on your account.</p><button type="button" disabled={cardBusy} onClick={() => void deleteCard()} className="mt-3 rounded-xl border border-red-200 px-4 py-2.5 text-sm font-bold text-red-700 disabled:opacity-50">Delete card</button></section>}
+    {isOwn && profile && editOpen && <form id="edit-profile" onSubmit={saveProfile} onChange={(event) => { try { const data = new FormData(event.currentTarget); localStorage.setItem("talaash-profile-draft", JSON.stringify(Object.fromEntries(data.entries()))); } catch { /* ignore */ } }} className="order-[90] rounded-xl border border-[#deddd8] bg-white p-6 shadow-sm">
       <h2 className="font-display text-xl font-bold">{profile.role === "Client" ? "Edit your company page" : "Edit your profile"}</h2>
       <p className="mt-1 text-sm text-[#77747b]">{profile.role === "Client" ? "This is your company page. Students follow it and see your posts, gigs and projects." : "This is what people see when they find you on Talaash. It is also your CV when you apply."}</p>
       <div className="mt-5 grid gap-4 sm:grid-cols-2">
@@ -663,7 +663,7 @@ export default function ProfilePage({ viewedUserId }: { viewedUserId?: string } 
     </form>}
 
     {/* Featured */}
-    {((profile?.featured && profile.featured.length > 0) || isOwn) && <section id="featured" className={`${sectionCard} scroll-mt-24`}>
+    {((profile?.featured && profile.featured.length > 0) || isOwn) && <section id="featured" className={`${sectionCard} scroll-mt-24 ${isCompany ? "order-[65]" : "order-[15]"}`}>
       <div className="flex items-center justify-between">
         <h2 className={sectionTitle}>Featured</h2>
         {isOwn && <button type="button" aria-label="Add featured" onClick={() => setSheet("featured")} className="flex h-9 w-9 items-center justify-center rounded-full text-[#55525b] hover:bg-[#fbf9f4]"><Plus className="h-5 w-5" /></button>}
@@ -685,7 +685,7 @@ export default function ProfilePage({ viewedUserId }: { viewedUserId?: string } 
     </section>}
 
     {/* About */}
-    {((profile?.description || profile?.bio) || isOwn) && <section id="about" className={`${sectionCard} scroll-mt-24`}>
+    {((profile?.description || profile?.bio) || isOwn) && <section id="about" className={`${sectionCard} order-[10] scroll-mt-24`}>
       <div className="flex items-center justify-between">
         <h2 className={sectionTitle}>About</h2>
         {isOwn && <button type="button" aria-label="Edit about" onClick={openEdit} className="flex h-9 w-9 items-center justify-center rounded-full text-[#55525b] hover:bg-[#fbf9f4]"><Pencil className="h-4 w-4" /></button>}
@@ -696,39 +696,29 @@ export default function ProfilePage({ viewedUserId }: { viewedUserId?: string } 
     </section>}
 
     {/* Services */}
-    {profile?.services && profile.services.length > 0 && <section id="services" className={`${sectionCard} scroll-mt-24`}>
+    {isCompany && profile?.services && profile.services.length > 0 && <section id="services" className={`${sectionCard} order-[30] scroll-mt-24`}>
       <h2 className={sectionTitle}>Services</h2>
       <div className="mt-3 flex flex-wrap gap-2">{profile.services.map((service) => <span key={service} className="rounded-full bg-[#eef4e8] px-3.5 py-1.5 text-sm font-semibold text-[#2f5d3a]">{service}</span>)}</div>
       {!isOwn && profileId && <a href={`/messages?to=${profileId}`} className="mt-4 inline-block rounded-full border border-[#3d2f45] px-4 py-2 text-sm font-bold text-[#3d2f45] hover:bg-[#efe9dc]">Request a service</a>}
     </section>}
 
     {/* Activity */}
-    <section id="activity" className={`${sectionCard} scroll-mt-24`}>
+    {(isOwn || postItems.length > 0 || commentActivity.length > 0) && <section id="activity" className={`${sectionCard} scroll-mt-24 ${isCompany ? "order-[40]" : "order-[20]"}`}>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 className={sectionTitle}>Activity</h2>
-        <span className="text-sm text-[#77747b]">{items.length} post{items.length === 1 ? "" : "s"} · {commentActivity.length} comment{commentActivity.length === 1 ? "" : "s"}</span>
+        <span className="text-sm text-[#77747b]">{postItems.length} post{postItems.length === 1 ? "" : "s"} · {commentActivity.length} comment{commentActivity.length === 1 ? "" : "s"}</span>
       </div>
       <div className="mt-3 flex gap-2">
-        {(["posts", "comments", "followers"] as const).map((tab) => <button key={tab} type="button" onClick={() => setActivityTab(tab)} className={`rounded-full px-4 py-1.5 text-sm font-bold capitalize transition ${activityTab === tab ? "bg-[#3d2f45] text-white" : "border border-[#c9c4b8] text-[#55525b] hover:bg-[#fbf9f4]"}`}>{tab}</button>)}
+        {(["posts", "comments"] as const).map((tab) => <button key={tab} type="button" onClick={() => setActivityTab(tab)} className={`rounded-full px-4 py-1.5 text-sm font-bold capitalize transition ${activityTab === tab ? "bg-[#3d2f45] text-white" : "border border-[#c9c4b8] text-[#55525b] hover:bg-[#fbf9f4]"}`}>{tab}</button>)}
       </div>
-      {activityTab === "followers" ? <div className="mt-4 space-y-2">
-        {(followState?.followers || []).length === 0 ? <p className="rounded-xl bg-[#fbf9f4] p-6 text-center text-sm text-[#77747b]">No followers yet.{profile?.role !== "Client" ? " Followers appear here when people follow your page or connect with you." : ""}</p>
-        : (followState?.followers || []).map((follower) => (
-          <div key={follower.id} className="flex items-center gap-3 rounded-xl bg-[#fbf9f4] p-3">
-            <a href={`/u/${follower.id}`} className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-full bg-[#efe9dc] font-bold text-[#756548]">{follower.avatar_url ? <img src={sizedImage(follower.avatar_url, 88)} alt="" className="h-full w-full object-cover" /> : follower.name.slice(0, 1)}</a>
-            <div className="min-w-0 flex-1"><a href={`/u/${follower.id}`} className="block truncate text-sm font-bold hover:underline">{follower.company_name || follower.name}</a><p className="truncate text-xs text-[#77747b]">{[follower.institute?.replace("Other: ", ""), follower.city, follower.role].filter(Boolean).join(" · ")}</p></div>
-            <a href={`/messages?to=${follower.id}`} className="rounded-full border border-[#c9c4b8] px-3 py-1.5 text-xs font-bold text-[#55525b] hover:bg-white">Message</a>
-          </div>
-        ))}
-      </div> : activityTab === "posts" ? <div className="mt-4 space-y-3">
-        {items.length === 0 ? <p className="rounded-xl bg-[#fbf9f4] p-6 text-center text-sm text-[#77747b]">{isOwn ? "Your posts, gigs and requests will appear here." : "This profile has not shared any posts yet."} <a href="/feed" className="font-bold text-[#4c6b3c] underline">Open feed</a></p>
-        : (activityAll ? items : items.slice(0, 3)).map((item) => <article key={item.id} id={`post-${item.id}`} className="scroll-mt-24 rounded-xl bg-[#fbf9f4] p-4">
+      {activityTab === "posts" ? <div className="mt-4 space-y-3">
+        {postItems.length === 0 ? <p className="rounded-xl bg-[#fbf9f4] p-6 text-center text-sm text-[#77747b]">{isOwn ? "Your posts will appear here." : "This profile has not shared any posts yet."} <a href="/feed" className="font-bold text-[#4c6b3c] underline">Open feed</a></p>
+        : (activityAll ? postItems : postItems.slice(0, 3)).map((item) => <article key={item.id} id={`post-${item.id}`} className="scroll-mt-24 rounded-xl bg-[#fbf9f4] p-4">
           <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wide text-[#756548]">{item.post_type === "gig" ? <BriefcaseBusiness className="h-4 w-4" /> : <FileText className="h-4 w-4" />}{item.post_type}<span className="font-normal normal-case text-[#9b989e]">· {new Date(item.created_at).toLocaleDateString()}</span></div>
           {item.title && <h3 className="mt-2 text-lg font-bold">{item.title}</h3>}
           <p className="mt-1 whitespace-pre-wrap text-sm leading-6 text-[#55525b]">{item.body}</p>
           {item.skills && item.skills.length > 0 && <div className="mt-2 flex flex-wrap gap-1.5">{item.skills.map((skill) => <span key={skill} className="rounded-full bg-[#eff0df] px-2.5 py-1 text-xs font-semibold text-[#756548]">{skill}</span>)}</div>}
-          {item.price !== null && <strong className="mt-3 block text-[#756548]">${item.price}</strong>}
-          {isOwn && item.post_type !== "post" && <a href="#applications" className="mt-3 inline-block rounded-full bg-[#3d2f45] px-3 py-1.5 text-xs font-bold text-white">Applicants ({item.application_count || 0})</a>}
+          {item.price !== null && <strong className="mt-3 block text-[#756548]">PKR {item.price.toLocaleString()}</strong>}
         </article>)}
       </div> : <div className="mt-4 space-y-3">
         {commentActivity.length === 0 ? <p className="rounded-xl bg-[#fbf9f4] p-6 text-center text-sm text-[#77747b]">No comments yet.</p>
@@ -737,12 +727,31 @@ export default function ProfilePage({ viewedUserId }: { viewedUserId?: string } 
           <p className="mt-2 text-xs text-[#9b989e]">On <a href={`/feed#post-${comment.post_id}`} className="font-bold text-[#4c6b3c] hover:underline">{comment.post_title}</a>{comment.post_author ? <> by {comment.post_author.name}</> : null}{comment.created_at ? ` · ${new Date(comment.created_at).toLocaleDateString()}` : ""}</p>
         </article>)}
       </div>}
-    </section>
+    </section>}
 
-    {items.length > 3 && activityTab === "posts" && <button type="button" onClick={() => setActivityAll(!activityAll)} className="-mt-2 w-full rounded-xl border border-[#e3ddd0] bg-white py-2.5 text-sm font-bold text-[#55525b] hover:bg-[#fbf9f4]">{activityAll ? "Show less activity" : `See all activity (${items.length} posts)`}</button>}
+    {postItems.length > 3 && activityTab === "posts" && <button type="button" onClick={() => setActivityAll(!activityAll)} className={`-mt-2 w-full rounded-xl border border-[#e3ddd0] bg-white py-2.5 text-sm font-bold text-[#55525b] hover:bg-[#fbf9f4] ${isCompany ? "order-[41]" : "order-[21]"}`}>{activityAll ? "Show less activity" : `See all activity (${postItems.length} posts)`}</button>}
+
+    {/* Gigs & services (student) / Open opportunities & gigs (company) */}
+    {(gigItems.length > 0 || (!isCompany && profile?.services && profile.services.length > 0) || isOwn) && <section id="gigs-services" className={`${sectionCard} scroll-mt-24 ${isCompany ? "order-[20]" : "order-[25]"}`}>
+      <h2 className={sectionTitle}>{isCompany ? "Open opportunities & gigs" : "Gigs & services"}</h2>
+      {!isCompany && profile?.services && profile.services.length > 0 && <div className="mt-3 flex flex-wrap gap-2">{profile.services.map((service) => <span key={service} className="rounded-full bg-[#eef4e8] px-3.5 py-1.5 text-sm font-semibold text-[#2f5d3a]">{service}</span>)}</div>}
+      {gigItems.length === 0 ? <p className="mt-3 rounded-xl bg-[#fbf9f4] p-6 text-center text-sm text-[#77747b]">{isCompany ? "No open opportunities or gigs yet." : "No gigs yet."}{isOwn && <> <a href={isCompany ? "/opportunities" : "/gigs/new"} className="font-bold text-[#4c6b3c] underline">{isCompany ? "Post an opportunity" : "Create a gig"}</a></>}</p>
+      : <div className="mt-4 space-y-3">{gigItems.map((item) => <article key={item.id} className="rounded-xl bg-[#fbf9f4] p-4">
+          <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wide text-[#756548]"><BriefcaseBusiness className="h-4 w-4" />{item.post_type}<span className="font-normal normal-case text-[#9b989e]">· {new Date(item.created_at).toLocaleDateString()}</span></div>
+          {item.title && <h3 className="mt-2 text-lg font-bold">{item.title}</h3>}
+          <p className="mt-1 whitespace-pre-wrap text-sm leading-6 text-[#55525b]">{item.body}</p>
+          {item.skills && item.skills.length > 0 && <div className="mt-2 flex flex-wrap gap-1.5">{item.skills.map((skill) => <span key={skill} className="rounded-full bg-[#eff0df] px-2.5 py-1 text-xs font-semibold text-[#756548]">{skill}</span>)}</div>}
+          {item.price !== null && <strong className="mt-3 block text-[#756548]">PKR {item.price.toLocaleString()}</strong>}
+          <span className="mt-3 flex flex-wrap gap-2">
+            <a href={`/explore/${item.id}`} className="rounded-full border border-[#3d2f45] px-3 py-1.5 text-xs font-bold text-[#3d2f45] hover:bg-[#efe9dc]">View {item.post_type}</a>
+            {isOwn && <a href="/applications" className="rounded-full bg-[#3d2f45] px-3 py-1.5 text-xs font-bold text-white">Applicants ({item.application_count || 0})</a>}
+          </span>
+        </article>)}</div>}
+      {!isOwn && !isCompany && profileId && profile?.services && profile.services.length > 0 && <a href={`/messages?to=${profileId}`} className="mt-4 inline-block rounded-full border border-[#3d2f45] px-4 py-2 text-sm font-bold text-[#3d2f45] hover:bg-[#efe9dc]">Request a service</a>}
+    </section>}
 
     {/* Experience */}
-    {((profile?.internships && profile.internships.length > 0) || (profile?.affiliations && profile.affiliations.length > 0) || isOwn) && <section id="experience" className={`${sectionCard} scroll-mt-24`}>
+    {!isCompany && ((profile?.internships && profile.internships.length > 0) || (profile?.affiliations && profile.affiliations.length > 0) || isOwn) && <section id="experience" className={`${sectionCard} order-[30] scroll-mt-24`}>
       <div className="flex items-center justify-between"><h2 className={sectionTitle}>Experience</h2>
       {isOwn && <span className="flex gap-1"><button type="button" aria-label="Add experience" onClick={openEdit} className="flex h-9 w-9 items-center justify-center rounded-full text-[#55525b] hover:bg-[#fbf9f4]"><Plus className="h-5 w-5" /></button><button type="button" aria-label="Edit experience" onClick={openEdit} className="flex h-9 w-9 items-center justify-center rounded-full text-[#55525b] hover:bg-[#fbf9f4]"><Pencil className="h-4 w-4" /></button></span>}</div>
       {!(profile?.internships?.length || profile?.affiliations?.length) && <p className="mt-2 text-sm text-[#77747b]">Add internships, jobs or your company role.</p>}
@@ -751,15 +760,16 @@ export default function ProfilePage({ viewedUserId }: { viewedUserId?: string } 
           <span className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-[#efe9dc] font-bold text-[#756548]">{item.company_avatar_url ? <img src={sizedImage(item.company_avatar_url, 88)} alt="" className="h-full w-full object-cover" /> : (item.company_name || "C").slice(0, 1)}</span>
           <div><p className="font-bold">{item.role}</p><a href={`/u/${item.company_id}`} className="text-sm font-semibold text-[#4c6b3c] hover:underline">{item.company_name || "Company"}</a></div>
         </div>)}
-        {(showAllSections ? profile?.internships : profile?.internships?.slice(0, 2))?.map((item, index) => <div key={index} className="flex gap-3">
+        {(expAll ? profile?.internships : profile?.internships?.slice(0, 2))?.map((item, index) => <div key={index} className="flex gap-3">
           <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-[#efe9dc] font-bold text-[#756548]">{item.organization.slice(0, 1)}</span>
           <div><p className="font-bold">{item.role}</p><p className="text-sm text-[#55525b]">{item.organization}</p><p className="text-sm text-[#77747b]">{item.duration}</p></div>
         </div>)}
       </div>
+      {(profile?.internships?.length || 0) > 2 && <button type="button" onClick={() => setExpAll(!expAll)} className="mt-4 text-sm font-bold text-[#4c6b3c] hover:underline">{expAll ? "Show less" : `See all ${profile?.internships?.length} experience entries`}</button>}
     </section>}
 
     {/* Education */}
-    {(profile?.role !== "Client" && (profile?.institute || profile?.degree || (profile?.education_extra && profile.education_extra.length > 0) || isOwn)) && <section id="education" className={`${sectionCard} scroll-mt-24`}>
+    {(profile?.role !== "Client" && (profile?.institute || profile?.degree || (profile?.education_extra && profile.education_extra.length > 0) || isOwn)) && <section id="education" className={`${sectionCard} order-[35] scroll-mt-24`}>
       <div className="flex items-center justify-between"><h2 className={sectionTitle}>Education</h2>
       {isOwn && <span className="flex gap-1"><button type="button" aria-label="Add education" onClick={openEdit} className="flex h-9 w-9 items-center justify-center rounded-full text-[#55525b] hover:bg-[#fbf9f4]"><Plus className="h-5 w-5" /></button><button type="button" aria-label="Edit education" onClick={openEdit} className="flex h-9 w-9 items-center justify-center rounded-full text-[#55525b] hover:bg-[#fbf9f4]"><Pencil className="h-4 w-4" /></button></span>}</div>
       <div className="mt-3 flex gap-3">
@@ -771,16 +781,16 @@ export default function ProfilePage({ viewedUserId }: { viewedUserId?: string } 
         </div>
       </div>
       {profile?.education_extra && profile.education_extra.length > 0 && <div className="mt-4 space-y-4">
-        {(showAllSections ? profile.education_extra : profile.education_extra.slice(0, 2)).map((item, index) => <div key={index} className="flex gap-3">
+        {(eduAll ? profile.education_extra : profile.education_extra.slice(0, 2)).map((item, index) => <div key={index} className="flex gap-3">
           <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-[#eef4e8] text-[#4c6b3c]"><GraduationCap className="h-6 w-6" /></span>
           <div><p className="font-bold">{item.school}</p><p className="text-sm text-[#55525b]">{[item.degree, item.period].filter(Boolean).join(" · ")}</p></div>
         </div>)}
       </div>}
-      {((profile?.internships?.length || 0) > 2 || (profile?.education_extra?.length || 0) > 2 || (profile?.certifications?.length || 0) > 2 || (profile?.projects?.length || 0) > 2) && <button type="button" onClick={() => setShowAllSections(!showAllSections)} className="mt-4 text-sm font-bold text-[#4c6b3c] hover:underline">{showAllSections ? "Show less" : "See more"}</button>}
+      {(profile?.education_extra?.length || 0) > 2 && <button type="button" onClick={() => setEduAll(!eduAll)} className="mt-4 text-sm font-bold text-[#4c6b3c] hover:underline">{eduAll ? "Show less" : `See all ${profile?.education_extra?.length} education entries`}</button>}
     </section>}
 
     {/* Certifications */}
-    {profile?.certifications && profile.certifications.length > 0 && <section id="certifications" className={`${sectionCard} scroll-mt-24`}>
+    {profile?.certifications && profile.certifications.length > 0 && <section id="certifications" className={`${sectionCard} order-[50] scroll-mt-24`}>
       <h2 className={sectionTitle}>Licenses &amp; certifications</h2>
       <div className="mt-3 space-y-4">{profile.certifications.map((item, index) => <div key={index} className="flex gap-3">
         <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-[#efe9dc] text-[#756548]"><Award className="h-6 w-6" /></span>
@@ -794,32 +804,21 @@ export default function ProfilePage({ viewedUserId }: { viewedUserId?: string } 
     </section>}
 
     {/* Projects */}
-    {profile?.projects && profile.projects.length > 0 && <section id="projects" className={`${sectionCard} scroll-mt-24`}>
+    {profile?.projects && profile.projects.length > 0 && <section id="projects" className={`${sectionCard} scroll-mt-24 ${isCompany ? "order-[60]" : "order-[45]"}`}>
       <h2 className={sectionTitle}>Projects</h2>
       <div className="mt-3 space-y-3">{profile.projects.map((item, index) => <article key={index} className="rounded-xl bg-[#fbf9f4] p-4"><h3 className="font-bold">{item.title}</h3><p className="mt-1 whitespace-pre-wrap text-sm leading-6 text-[#55525b]">{item.description}</p>{item.link && <a href={item.link} target="_blank" rel="noreferrer" className="mt-2 inline-block text-sm font-bold text-[#4c6b3c] underline">View project</a>}</article>)}</div>
     </section>}
 
-    {/* Accomplishments: projects, courses, certifications in one place */}
-    {(((profile?.projects?.length || 0) + (profile?.courses?.length || 0) + (profile?.certifications?.length || 0)) > 0 || isOwn) && <section id="accomplishments" className={`${sectionCard} scroll-mt-24`}>
-      <div className="flex items-center justify-between"><h2 className={sectionTitle}>Accomplishments</h2>
-      {isOwn && <button type="button" aria-label="Add accomplishment" onClick={openEdit} className="flex h-9 w-9 items-center justify-center rounded-full text-[#55525b] hover:bg-[#fbf9f4]"><Plus className="h-5 w-5" /></button>}</div>
-      <div className="mt-3 space-y-4 text-sm">
-        {profile?.projects && profile.projects.length > 0 && <div><p className="font-bold text-[#3d2f45]">{profile.projects.length} Project{profile.projects.length === 1 ? "" : "s"}</p><p className="mt-1 text-[#55525b]">{profile.projects.map((item) => item.title).join(" · ")}</p></div>}
-        {profile?.courses && profile.courses.length > 0 && <div><p className="font-bold text-[#3d2f45]">{profile.courses.length} Course{profile.courses.length === 1 ? "" : "s"}</p><p className="mt-1 text-[#55525b]">{profile.courses.map((item) => item.provider ? `${item.name} (${item.provider})` : item.name).join(" · ")}</p></div>}
-        {profile?.certifications && profile.certifications.length > 0 && <div><p className="font-bold text-[#3d2f45]">{profile.certifications.length} Certification{profile.certifications.length === 1 ? "" : "s"}</p><p className="mt-1 text-[#55525b]">{profile.certifications.map((item) => item.name).join(" · ")}</p></div>}
-        {isOwn && !(profile?.projects?.length || profile?.courses?.length || profile?.certifications?.length) && <p className="text-[#77747b]">Add projects, courses and certifications to stand out.</p>}
-      </div>
-    </section>}
 
     {/* Recommendations */}
-    <section id="recommendations" className={`${sectionCard} scroll-mt-24`}>
+    {(isOwn || (profile?.recommendations && profile.recommendations.length > 0)) && <section id="recommendations" className={`${sectionCard} order-[55] scroll-mt-24`}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className={sectionTitle}>Recommendations</h2>
         <button type="button" onClick={() => setSheet("recommend")} className="rounded-full border border-[#c9c4b8] px-3.5 py-1.5 text-xs font-bold text-[#55525b] hover:bg-[#fbf9f4]">{isOwn ? "Ask for a recommendation" : "Recommend this member"}</button>
       </div>
       {profile?.recommendations && profile.recommendations.length > 0 ? (
         <div className="mt-4 space-y-4">
-          {(showAllSections ? profile.recommendations : profile.recommendations.slice(0, 2)).map((rec, index) => (
+          {(recAll ? profile.recommendations : profile.recommendations.slice(0, 2)).map((rec, index) => (
             <div key={index} className="flex gap-3">
               <a href={rec.from_id ? `/u/${rec.from_id}` : "#"} className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-full bg-[#efe9dc] font-bold text-[#756548]">{rec.from_avatar_url ? <img src={sizedImage(rec.from_avatar_url, 88)} alt="" className="h-full w-full object-cover" /> : rec.from_name.slice(0, 1)}</a>
               <div className="min-w-0">
@@ -828,44 +827,33 @@ export default function ProfilePage({ viewedUserId }: { viewedUserId?: string } 
               </div>
             </div>
           ))}
-          {profile.recommendations.length > 2 && <button type="button" onClick={() => setShowAllSections(!showAllSections)} className="text-sm font-bold text-[#4c6b3c] hover:underline">{showAllSections ? "Show less" : `See all ${profile.recommendations.length} recommendations`}</button>}
+          {profile.recommendations.length > 2 && <button type="button" onClick={() => setRecAll(!recAll)} className="text-sm font-bold text-[#4c6b3c] hover:underline">{recAll ? "Show less" : `See all ${profile.recommendations.length} recommendations`}</button>}
         </div>
       ) : <p className="mt-2 text-sm text-[#77747b]">No recommendations yet. {isOwn ? "Ask a connection who knows your work." : "Be the first connection to recommend them."}</p>}
-    </section>
+    </section>}
 
     {/* Skills + endorsements */}
-    {isOwn && <div className="-mb-2 flex justify-end"><button type="button" onClick={openEdit} className="inline-flex items-center gap-1.5 rounded-full border border-[#c9c4b8] bg-white px-3.5 py-1.5 text-xs font-bold text-[#55525b] hover:bg-[#fbf9f4]"><Plus className="h-3.5 w-3.5" />Add / edit skills</button></div>}
-    {profile && profileId && <div id="skills" className="scroll-mt-24"><ProfileRetention profileId={profileId} isOwn={isOwn} skills={profile.skills || []} /></div>}
+    {profile && profileId && (isOwn || (profile.skills && profile.skills.length > 0) || (profile.courses && profile.courses.length > 0)) && <div id="skills" className={`scroll-mt-24 ${isCompany ? "order-[55]" : "order-[40]"}`}>
+      {isOwn && <div className="mb-2 flex justify-end"><button type="button" onClick={openEdit} className="inline-flex items-center gap-1.5 rounded-full border border-[#c9c4b8] bg-white px-3.5 py-1.5 text-xs font-bold text-[#55525b] hover:bg-[#fbf9f4]"><Plus className="h-3.5 w-3.5" />Add / edit skills</button></div>}
+      <ProfileRetention profileId={profileId} isOwn={isOwn} skills={profile.skills || []} title={isCompany ? "Capabilities" : "Skills"} />
+      {profile.courses && profile.courses.length > 0 && <section className={`${sectionCard} mt-4`}><h3 className="font-display text-base font-bold text-[#3d2f45]">Courses</h3><p className="mt-2 text-sm text-[#55525b]">{profile.courses.map((item) => item.provider ? `${item.name} (${item.provider})` : item.name).join(" · ")}</p></section>}
+    </div>}
 
     {/* People under a company */}
-    {profile?.role === "Client" && profile.people && profile.people.length > 0 && <section className={sectionCard}>
+    {profile?.role === "Client" && profile.people && profile.people.length > 0 && <section className={`${sectionCard} order-[50]`}>
       <h2 className={sectionTitle}>People</h2>
       <p className="mt-1 text-sm text-[#77747b]">Students who added this company to their profile.</p>
       <div className="mt-4 grid gap-3 sm:grid-cols-2">{profile.people.map((person) => <a key={person.id} href={`/u/${person.id}`} className="flex items-center gap-3 rounded-xl bg-[#fbf9f4] p-4 hover:underline"><span className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-full bg-[#eff0df] font-bold text-[#756548]">{person.avatar_url ? <img src={sizedImage(person.avatar_url, 88)} width={44} height={44} loading="lazy" alt="" className="h-full w-full object-cover" /> : person.name.slice(0, 1)}</span><span className="min-w-0"><strong className="block truncate">{person.name}</strong><span className="block truncate text-xs text-[#77747b]">{person.affiliation_role}{person.institute ? ` · ${person.institute.replace("Other: ", "")}` : ""}{person.city ? ` · ${person.city}` : ""}</span>{person.skills.length > 0 && <span className="block truncate text-xs text-[#77747b]">{person.skills.slice(0, 3).join(", ")}</span>}</span></a>)}</div>
     </section>}
 
     {/* Interests */}
-    {profile?.interests && profile.interests.length > 0 && <section className={sectionCard}>
+    {profile?.interests && profile.interests.length > 0 && <section className={`${sectionCard} order-[60]`}>
       <h2 className={sectionTitle}>Interests</h2>
       <p className="mt-1 text-sm text-[#77747b]">Companies and pages {isOwn ? "you follow" : "this member follows"}.</p>
       <div className="mt-4 grid gap-3 sm:grid-cols-2">{profile.interests.map((item) => <a key={item.id} href={`/u/${item.username || item.id}`} className="flex items-center gap-3 rounded-xl bg-[#fbf9f4] p-3 hover:underline"><span className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-[#eff0df] font-bold text-[#756548]">{item.avatar_url ? <img src={sizedImage(item.avatar_url, 88)} alt="" className="h-full w-full object-cover" /> : (item.company_name || item.name).slice(0, 1)}</span><span className="min-w-0"><strong className="block truncate text-sm">{item.company_name || item.name}</strong><span className="block truncate text-xs text-[#77747b]">{[item.industry, item.city].filter(Boolean).join(" · ") || "Company"}</span></span></a>)}</div>
     </section>}
 
-    {isOwn && <section id="applications" className="scroll-mt-24 rounded-xl border border-[#deddd8] bg-white p-5 shadow-sm">
-      <h2 className="font-display text-xl font-bold">Applications</h2>
-      <h3 className="mt-4 font-bold">Applicants to your posts ({applications.received.length})</h3>
-      {applications.received.length === 0 ? <p className="mt-2 text-sm text-[#77747b]">No applications yet. When a student applies with their profile, they will appear here.</p> : <div className="mt-3 space-y-3">{applications.received.map((row) => <article key={row.id} className="rounded-xl bg-[#fbfaf7] p-4">
-        <div className="flex flex-wrap items-start justify-between gap-3"><div><a href={`/u/${row.applicant_id}`} className="font-bold hover:underline">{row.snapshot.name || "Student"}</a><p className="mt-1 text-xs text-[#77747b]">Applied to {row.post_title || row.post_type || "your post"}{row.created_at ? ` · ${new Date(row.created_at).toLocaleDateString()}` : ""}</p></div><div className="flex gap-2"><a href={`/u/${row.applicant_id}`} className="rounded-lg bg-[#eff0df] px-3 py-2 text-xs font-bold text-[#756548]">View profile</a><a href={`/messages?to=${row.applicant_id}`} className="rounded-lg bg-[#756548] px-3 py-2 text-xs font-bold text-white">Message</a></div></div>
-        <p className="mt-2 text-sm text-[#55525b]">{[row.snapshot.degree?.replace("Other: ", ""), row.snapshot.semester ? `${row.snapshot.semester} semester` : null, row.snapshot.institute?.replace("Other: ", ""), row.snapshot.city, typeof row.snapshot.cgpa === "number" ? `CGPA ${row.snapshot.cgpa.toFixed(2)}` : null].filter(Boolean).join(" · ")}</p>
-        {Array.isArray(row.snapshot.skills) && row.snapshot.skills.length > 0 && <div className="mt-2 flex flex-wrap gap-1.5">{row.snapshot.skills.map((skill: string) => <span key={skill} className="rounded-full bg-white px-2.5 py-1 text-xs font-semibold text-[#756548] ring-1 ring-[#deddd8]">{skill}</span>)}</div>}
-        {Array.isArray(row.snapshot.projects) && row.snapshot.projects.length > 0 && <p className="mt-2 text-sm text-[#55525b]">Projects: {row.snapshot.projects.map((item: any) => item.title).join(", ")}</p>}
-        {Array.isArray(row.snapshot.internships) && row.snapshot.internships.length > 0 && <p className="mt-1 text-sm text-[#55525b]">Internships: {row.snapshot.internships.map((item: any) => `${item.role} at ${item.organization}`).join(", ")}</p>}
-        {row.snapshot.work_wanted && <p className="mt-2 text-sm text-[#55525b]">Looking for: {row.snapshot.work_wanted}</p>}
-      </article>)}</div>}
-      <h3 className="mt-6 font-bold">Your applications ({applications.sent.length})</h3>
-      {applications.sent.length === 0 ? <p className="mt-2 text-sm text-[#77747b]">{profile?.role === "Student" ? "You have not applied yet. Find a gig or project and apply with your profile." : "Company pages receive applications here."}</p> : <div className="mt-3 space-y-2">{applications.sent.map((row) => <p key={row.id} className="rounded-xl bg-[#fbfaf7] p-3 text-sm"><strong>{row.post_title || "Post"}</strong> · Applied{row.created_at ? ` on ${new Date(row.created_at).toLocaleDateString()}` : ""} · {row.status}</p>)}</div>}
-    </section>}
-    {profile?.role === "Client" && followState && followState.followers.length > 0 && <section className="rounded-xl border border-[#deddd8] bg-white p-5 shadow-sm"><h2 className="font-display text-xl font-bold">Followers</h2><div className="mt-3 flex flex-wrap gap-2">{followState.followers.map((follower) => <a key={follower.id} href={`/u/${follower.id}`} className="flex items-center gap-2 rounded-full bg-[#f4f3ec] py-1 pl-1 pr-3 text-xs font-bold hover:underline"><span className="flex h-6 w-6 items-center justify-center overflow-hidden rounded-full bg-[#eff0df] text-[#756548]">{follower.avatar_url ? <img src={sizedImage(follower.avatar_url, 48)} width={24} height={24} loading="lazy" alt="" className="h-full w-full object-cover" /> : follower.name.slice(0, 1)}</span>{follower.name}<span className="font-normal text-[#8b8890]">{follower.role === "Client" ? "Company" : follower.role}</span></a>)}</div></section>}
+    {profile?.role === "Client" && followState && followState.followers.length > 0 && <section className="order-[70] rounded-xl border border-[#deddd8] bg-white p-5 shadow-sm"><h2 className="font-display text-xl font-bold">Followers</h2><div className="mt-3 flex flex-wrap gap-2">{followState.followers.map((follower) => <a key={follower.id} href={`/u/${follower.id}`} className="flex items-center gap-2 rounded-full bg-[#f4f3ec] py-1 pl-1 pr-3 text-xs font-bold hover:underline"><span className="flex h-6 w-6 items-center justify-center overflow-hidden rounded-full bg-[#eff0df] text-[#756548]">{follower.avatar_url ? <img src={sizedImage(follower.avatar_url, 48)} width={24} height={24} loading="lazy" alt="" className="h-full w-full object-cover" /> : follower.name.slice(0, 1)}</span>{follower.name}<span className="font-normal text-[#8b8890]">{follower.role === "Client" ? "Company" : follower.role}</span></a>)}</div></section>}
   </div>
 
   {/* Right rail */}

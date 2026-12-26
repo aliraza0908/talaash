@@ -26,11 +26,16 @@ export function serializeAuthor(user: AnyDoc) {
   if (!user || typeof user !== "object" || !user._id) {
     return { id: "", name: "Talaash member", role: "Student", avatar_url: null, verified: false, verification_badge: null };
   }
+  const derivedHeadline = user.role === "Client"
+    ? [user.companyType, user.industry].filter(Boolean).join(" · ") || null
+    : [user.degree ? String(user.degree).replace("Other: ", "") : null, user.semester ? `${user.semester} semester` : null, user.institute ? String(user.institute).replace("Other: ", "") : null].filter(Boolean).join(" · ") || null;
   return {
     id: String(user._id),
     name: user.name || "Talaash member",
     role: user.role || "Student",
     company_name: user.companyName || null,
+    headline: user.headline || derivedHeadline,
+    institute: user.institute ? String(user.institute).replace("Other: ", "") : null,
     avatar_url: user.avatarUrl || null,
     verified: isTrusted(user),
     verification_badge: studentVerification(user).badge,

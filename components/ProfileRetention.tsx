@@ -22,9 +22,10 @@ type Data = {
 };
 
 export default function ProfileRetention({
-  profileId, isOwn, skills,
+  profileId, isOwn, skills, variant = "skills", title = "Skills",
 }: {
   profileId: string; isOwn: boolean; skills: string[];
+  variant?: "skills" | "private"; title?: string;
 }) {
   const [data, setData] = useState<Data | null>(null);
   const [busySkill, setBusySkill] = useState("");
@@ -41,7 +42,7 @@ export default function ProfileRetention({
       } catch { /* profile page still works without this section */ }
     }
     void load();
-    if (!isOwn && !recordedRef.current) {
+    if (variant === "skills" && !isOwn && !recordedRef.current) {
       recordedRef.current = true;
       void fetchWithTimeout("/api/retention", {
         method: "POST", headers: { "Content-Type": "application/json" },
@@ -49,7 +50,7 @@ export default function ProfileRetention({
       }).catch(() => {});
     }
     return () => { cancelled = true; };
-  }, [profileId, isOwn]);
+  }, [profileId, isOwn, variant]);
 
   if (!data) return null;
   const bySkill = new Map(data.endorsements.map((e) => [e.skill.toLowerCase(), e]));
@@ -68,10 +69,10 @@ export default function ProfileRetention({
   }
 
   return (
-    <div className="mt-6 space-y-6">
-      <section className="rounded-2xl border border-[#deddd8] bg-white p-5 shadow-sm" aria-label="Skill endorsements">
+    <div className={variant === "private" ? "space-y-5" : ""}>
+      {variant === "skills" && <section className="rounded-xl border border-[#e3ddd0] bg-white p-5 shadow-sm" aria-label="Skills">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="font-display text-xl font-bold">Skill endorsements</h2>
+          <h2 className="font-display text-lg font-bold text-[#3d2f45]">{title}</h2>
           {data.profile_complete && (
             <span className="rounded-full bg-emerald-100 px-3 py-1 text-xs font-bold text-emerald-800">✓ Profile complete</span>
           )}
@@ -113,11 +114,11 @@ export default function ProfileRetention({
           <p className="mt-2 text-xs text-[#77747b]">Only connections can endorse skills. Connect first, then endorse what you have genuinely seen.</p>
         )}
         {error && <p className="mt-2 text-sm font-semibold text-red-700">{error}</p>}
-      </section>
+      </section>}
 
-      {isOwn && data.view_counts && (
-        <section className="rounded-2xl border border-[#deddd8] bg-white p-5 shadow-sm" aria-label="Who viewed your profile">
-          <h2 className="font-display text-xl font-bold">Who viewed your profile</h2>
+      {variant === "private" && isOwn && data.view_counts && (
+        <section aria-label="Who viewed your profile">
+          <h3 className="font-display text-base font-bold text-[#3d2f45]">Who viewed your profile</h3>
           <p className="mt-1 text-sm text-[#77747b]">
             {data.view_counts.last_7_days} view{data.view_counts.last_7_days === 1 ? "" : "s"} in the last 7 days · {data.view_counts.last_30_days} in the last 30 days. One view per person per day; history is kept for 90 days.
           </p>
@@ -147,10 +148,10 @@ export default function ProfileRetention({
         </section>
       )}
 
-      {isOwn && data.checklist && !data.checklist_progress.complete && (
-        <section className="rounded-2xl border border-[#deddd8] bg-white p-5 shadow-sm" aria-label="Onboarding checklist">
+      {variant === "private" && isOwn && data.checklist && !data.checklist_progress.complete && (
+        <section aria-label="Onboarding checklist">
           <div className="flex items-center justify-between">
-            <h2 className="font-display text-xl font-bold">Profile checklist</h2>
+            <h3 className="font-display text-base font-bold text-[#3d2f45]">Profile checklist</h3>
             <span className="text-sm font-bold text-[#756548]">{data.checklist_progress.done}/{data.checklist_progress.total} · {data.checklist_progress.percent}%</span>
           </div>
           <div className="mt-2 h-2 overflow-hidden rounded-full bg-[#efeee9]">
@@ -168,7 +169,7 @@ export default function ProfileRetention({
         </section>
       )}
 
-      {!isOwn && (
+      {variant === "skills" && !isOwn && (
         <p className="text-xs text-[#9b989e]">Profile views on Talaash are visible to the profile owner (one per person per day).</p>
       )}
     </div>

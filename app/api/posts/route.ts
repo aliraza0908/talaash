@@ -35,7 +35,7 @@ export async function GET(request: Request) {
       await connectDb();
       const rows = await Post.find({ "comments.authorId": commentsBy })
         .select("title body postType authorId comments createdAt")
-        .populate("authorId", "name role avatarUrl companyName")
+        .populate("authorId", "name role avatarUrl companyName headline institute degree semester companyType industry")
         .sort({ updatedAt: -1 }).limit(30).lean();
       const activity = [];
       for (const post of rows as Record<string, any>[]) {
@@ -110,9 +110,9 @@ export async function GET(request: Request) {
     }
     if (before && !Number.isNaN(new Date(before).getTime())) query.createdAt = { $lt: new Date(before) };
     const posts = await Post.find(query).sort({ createdAt: -1 }).limit(limitParam)
-      .populate("authorId", "name role avatarUrl verified institute companyName studentVerificationMethod studentVerificationStatus")
+      .populate("authorId", "name role avatarUrl verified institute degree semester headline companyName companyType industry studentVerificationMethod studentVerificationStatus")
       .populate("comments.authorId", "name role avatarUrl")
-      .populate("likes", "name avatarUrl").populate({ path: "repostOf", select: "title body media createdAt authorId", populate: { path: "authorId", select: "name role avatarUrl companyName verified" } }).lean();
+      .populate("likes", "name avatarUrl").populate({ path: "repostOf", select: "title body media createdAt authorId", populate: { path: "authorId", select: "name role avatarUrl companyName headline institute degree semester companyType industry verified" } }).lean();
 
     const postIds = posts.map((post: { _id: unknown }) => String(post._id));
     const [saved, viewer, myApplications, applicationRows] = await Promise.all([
@@ -245,9 +245,9 @@ export async function POST(request: Request) {
     }).sort({ createdAt: -1 }).lean();
     if (duplicate) {
       const existing = await Post.findById(duplicate._id)
-        .populate("authorId", "name role avatarUrl verified institute companyName studentVerificationMethod studentVerificationStatus")
+        .populate("authorId", "name role avatarUrl verified institute degree semester headline companyName companyType industry studentVerificationMethod studentVerificationStatus")
         .populate("comments.authorId", "name role avatarUrl")
-      .populate("likes", "name avatarUrl").populate({ path: "repostOf", select: "title body media createdAt authorId", populate: { path: "authorId", select: "name role avatarUrl companyName verified" } }).lean();
+      .populate("likes", "name avatarUrl").populate({ path: "repostOf", select: "title body media createdAt authorId", populate: { path: "authorId", select: "name role avatarUrl companyName headline institute degree semester companyType industry verified" } }).lean();
       return NextResponse.json({ post: serializePost(existing, false), duplicate: true }, { status: 200 });
     }
     let scheduledAt: Date | undefined;
@@ -278,9 +278,9 @@ export async function POST(request: Request) {
       pollOptions,
     });
     const post = await Post.findById(created._id)
-      .populate("authorId", "name role avatarUrl verified institute companyName studentVerificationMethod studentVerificationStatus")
+      .populate("authorId", "name role avatarUrl verified institute degree semester headline companyName companyType industry studentVerificationMethod studentVerificationStatus")
       .populate("comments.authorId", "name role avatarUrl")
-      .populate("likes", "name avatarUrl").populate({ path: "repostOf", select: "title body media createdAt authorId", populate: { path: "authorId", select: "name role avatarUrl companyName verified" } }).lean();
+      .populate("likes", "name avatarUrl").populate({ path: "repostOf", select: "title body media createdAt authorId", populate: { path: "authorId", select: "name role avatarUrl companyName headline institute degree semester companyType industry verified" } }).lean();
     // Client page published: every follower gets an in-app
     // notification + email. Best-effort, never blocks publishing.
     const author = await User.findById(me.id).select("name role companyName").lean();
