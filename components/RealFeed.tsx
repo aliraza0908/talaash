@@ -121,14 +121,18 @@ export default function RealFeed() {
   composerOpenRef.current = composerOpen;
   const mineRef = useRef(false);
 
+  const feedSeq = useRef(0);
   const loadPosts = useCallback(async (quiet = false) => {
+    const seq = ++feedSeq.current;
     if (!quiet) setLoading(true);
     try {
       const page = await fetchPostsPage({ ...(mineRef.current ? { mine: true } : tabRef.current === "network" ? { network: true } : {}), limit: 15 });
+      if (seq !== feedSeq.current) return;
       setPosts(page.posts);
       setNextBefore(page.nextBefore);
       if (!quiet) setError("");
     } catch (err) {
+      if (seq !== feedSeq.current) return;
       if (err instanceof ApiError && err.status === 401 && mineRef.current) {
         setSignedOut(true);
         setPosts([]);
@@ -137,7 +141,7 @@ export default function RealFeed() {
         setError(`We could not load the feed. ${errorMessage(err, "Please try again.")}`);
       }
     } finally {
-      if (!quiet) setLoading(false);
+      if (!quiet && seq === feedSeq.current) setLoading(false);
     }
   }, []);
 
@@ -193,7 +197,9 @@ export default function RealFeed() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [search]);
 
+  const searchSeq = useRef(0);
   async function runSearch() {
+    const seq = ++searchSeq.current;
     const term = search.trim();
     if (!term) {
       setSearchPeople([]);
@@ -207,14 +213,16 @@ export default function RealFeed() {
       const payload = await apiFetch<{ people?: unknown[]; posts?: unknown[] }>(
         `/api/search?q=${encodeURIComponent(term)}`
       );
+      if (seq !== searchSeq.current) return;
       setSearchPeople((payload.people || []).map(normalizePerson).filter((p) => p.id));
       setSearchPosts((payload.posts || []).map(normalizePost).filter((p) => p.id));
     } catch (err) {
+      if (seq !== searchSeq.current) return;
       setSearchPeople([]);
       setSearchPosts([]);
       setError(`Search failed. ${errorMessage(err, "Please try again.")}`);
     } finally {
-      setSearching(false);
+      if (seq === searchSeq.current) setSearching(false);
     }
   }
 

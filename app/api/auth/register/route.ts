@@ -82,7 +82,7 @@ export async function POST(request: Request) {
         return NextResponse.json({ error: "Upload a clear photo of the front of your student card." }, { status: 400 });
       }
     }
-    if (role === "Student" && verificationMethod === "email" && !/\.(edu\.pk|ac\.pk)$/.test(email.split("@")[1] || "")) {
+    if (role === "Student" && verificationMethod === "email" && !/\.(edu\.pk|ac\.pk)$/.test((email.split("@")[1] || "").toLowerCase())) {
       return NextResponse.json({ error: "Students need a .edu.pk or .ac.pk email." }, { status: 400 });
     }
     const avatar = optionalText("Profile picture link", body.avatar_url, LIMITS.avatarUrl);

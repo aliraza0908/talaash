@@ -26,7 +26,9 @@ export default function ExplorePage() {
   const mineRef = useRef(false);
   const firstLoad = useRef(true);
 
+  const requestSeq = useRef(0);
   const load = useCallback(async (term: string) => {
+    const seq = ++requestSeq.current;
     setLoading(true);
     try {
       const posts = await fetchPosts({
@@ -34,9 +36,11 @@ export default function ExplorePage() {
         q: term.trim() || undefined,
         mine: mineRef.current || undefined,
       });
+      if (seq !== requestSeq.current) return;
       setItems(posts);
       setError("");
     } catch (err) {
+      if (seq !== requestSeq.current) return;
       if (err instanceof ApiError && err.status === 401 && mineRef.current) {
         setSignedOut(true);
         setItems([]);
@@ -47,7 +51,7 @@ export default function ExplorePage() {
         );
       }
     } finally {
-      setLoading(false);
+      if (seq === requestSeq.current) setLoading(false);
     }
   }, []);
 

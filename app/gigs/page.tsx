@@ -1,5 +1,5 @@
 "use client";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import AppShell from "@/components/AppShell";
 import { GigCard, inputCls, btnCls, type Gig } from "@/components/marketplace";
@@ -11,15 +11,17 @@ export default function GigsPage() {
   const [q, setQ] = useState(""); const [category, setCategory] = useState("");
   const [sort, setSort] = useState("newest"); const [maxPrice, setMaxPrice] = useState("");
   const [loading, setLoading] = useState(true); const [error, setError] = useState("");
+  const requestSeq = useRef(0);
   const load = useCallback(async () => {
+    const seq = ++requestSeq.current;
     setLoading(true);
     const params = new URLSearchParams({ sort });
     if (q.trim()) params.set("q", q.trim());
     if (category) params.set("category", category);
     if (maxPrice) params.set("max_price", maxPrice);
-    try { const data = await apiFetch<{ gigs: Gig[] }>(`/api/gigs?${params}`); setGigs(data.gigs || []); setError(""); }
-    catch (e) { setError(e instanceof Error ? e.message : "Could not load gigs."); }
-    finally { setLoading(false); }
+    try { const data = await apiFetch<{ gigs: Gig[] }>(`/api/gigs?${params}`); if (seq !== requestSeq.current) return; setGigs(data.gigs || []); setError(""); }
+    catch (e) { if (seq !== requestSeq.current) return; setError(e instanceof Error ? e.message : "Could not load gigs."); }
+    finally { if (seq === requestSeq.current) setLoading(false); }
   }, [q, category, sort, maxPrice]);
   useEffect(() => { const t = setTimeout(load, 300); return () => clearTimeout(t); }, [load]);
   const save = async (g: Gig) => {

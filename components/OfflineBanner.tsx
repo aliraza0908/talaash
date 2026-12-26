@@ -23,7 +23,7 @@ export default function OfflineBanner() {
       role="alert"
       className="fixed inset-x-0 top-0 z-[100] bg-[#7c2d12] px-4 py-2.5 text-center text-sm font-semibold text-white shadow"
     >
-      You are offline. Your typed work is saved on this device — reconnect and try again.
+      You are offline. Autosaved drafts stay on this device — reconnect and try again.
     </div>
   );
 }

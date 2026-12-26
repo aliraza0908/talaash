@@ -6,7 +6,8 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "next lint"
+    "lint": "next lint",
+    "test": "node scripts/test-account-deletion.mjs && node scripts/test-marketplace.mjs && node scripts/test-otp-copy.mjs && node scripts/test-personalize.mjs && node scripts/test-referral.mjs && node scripts/test-verification.mjs"
   },
   "dependencies": {
     "@react-three/drei": "^9.122.0",

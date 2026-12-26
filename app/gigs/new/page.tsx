@@ -1,6 +1,6 @@
 "use client";
 /* eslint-disable @typescript-eslint/no-explicit-any, @next/next/no-img-element */
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import AppShell from "@/components/AppShell";
 import { inputCls, btnCls, ghostCls } from "@/components/marketplace";
 import { apiFetch } from "@/lib/gigs";
@@ -17,6 +17,43 @@ export default function NewGigPage() {
   const [description, setDescription] = useState(""); const [faqs, setFaqs] = useState<any[]>([{ question: "", answer: "" }]);
   const [requirements, setRequirements] = useState<string[]>(["What exactly do you need?"]);
   const [media, setMedia] = useState<any[]>([]);
+  const [draftReady, setDraftReady] = useState(false);
+  const [draftRestored, setDraftRestored] = useState(false);
+  // Draft autosave: the whole wizard survives a refresh or disconnect.
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem("talaash-gig-draft");
+      if (raw) {
+        const d = JSON.parse(raw);
+        if (typeof d.title === "string" && d.title.trim() && d.title !== "I will ") { setTitle(d.title); setDraftRestored(true); }
+        if (typeof d.category === "string" && d.category) setCategory(d.category);
+        if (typeof d.subcategory === "string") setSubcategory(d.subcategory);
+        if (typeof d.tags === "string") setTags(d.tags);
+        if (Array.isArray(d.packages) && d.packages.length) setPackages(d.packages);
+        if (Array.isArray(d.extras)) setExtras(d.extras);
+        if (typeof d.description === "string") setDescription(d.description);
+        if (Array.isArray(d.faqs) && d.faqs.length) setFaqs(d.faqs);
+        if (Array.isArray(d.requirements) && d.requirements.length) setRequirements(d.requirements);
+        if (Array.isArray(d.media)) setMedia(d.media.filter((m: any) => m && typeof m.url === "string").slice(0, 6));
+        if (typeof d.step === "number") setStep(Math.min(Math.max(d.step, 0), 5));
+      }
+    } catch { /* corrupted draft: start clean */ }
+    setDraftReady(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  useEffect(() => {
+    if (!draftReady) return;
+    try {
+      localStorage.setItem("talaash-gig-draft", JSON.stringify({ step, title, category, subcategory, tags, packages, extras, description, faqs, requirements, media }));
+    } catch { /* storage unavailable */ }
+  }, [draftReady, step, title, category, subcategory, tags, packages, extras, description, faqs, requirements, media]);
+  const discardDraft = () => {
+    try { localStorage.removeItem("talaash-gig-draft"); } catch { /* ignore */ }
+    setStep(0); setTitle("I will "); setCategory(GIG_CATEGORIES[4]); setSubcategory(""); setTags("");
+    setPackages(defaultPackages(2000)); setExtras([]); setDescription("");
+    setFaqs([{ question: "", answer: "" }]); setRequirements(["What exactly do you need?"]);
+    setMedia([]); setDraftRestored(false); setError("");
+  };
   const setPkg = (i: number, key: string, value: any) => setPackages((xs) => xs.map((p, j) => j === i ? { ...p, [key]: value } : p));
   const valid = [
     title.trim().length >= 10 && category,
@@ -31,6 +68,7 @@ export default function NewGigPage() {
         faqs: faqs.filter((f) => f.question && f.answer), requirements: requirements.filter(Boolean),
         search_tags: tags.split(",").map((t) => t.trim()).filter(Boolean), skills: tags.split(",").map((t) => t.trim()).filter(Boolean),
         media, publish: !draft }) });
+      try { localStorage.removeItem("talaash-gig-draft"); } catch { /* ignore */ }
       window.location.href = `/gigs/${data.gig.id}`;
     } catch (e: any) { if (e?.status === 401) window.location.href = "/auth"; else setError(e.message); setBusy(false); }
   };
@@ -45,6 +83,7 @@ export default function NewGigPage() {
     <AppShell active="Gigs">
       <main className="mx-auto max-w-3xl px-3 py-6 sm:px-6">
         <h1 className="font-display text-3xl font-bold text-[#3d2f45]">Create a gig</h1>
+        <p className="mt-1 text-sm text-slate-600">Your draft is autosaved on this device as you type.{draftRestored ? " We restored your earlier draft." : ""} <button type="button" onClick={discardDraft} className="font-bold text-[#3d2f45] underline">Discard draft</button></p>
         <ol className="mt-5 flex gap-1 overflow-x-auto">{STEPS.map((s, i) => (
           <li key={s}><button onClick={() => i < step && setStep(i)}
             className={`whitespace-nowrap rounded-full px-3 py-2 text-xs font-bold sm:text-sm ${i === step ? "bg-[#3d2f45] text-white" : i < step ? "bg-[#dfe8d4] text-[#3d2f45]" : "bg-white text-slate-500 border border-[#e3ddd0]"}`}>{i + 1}. {s}</button></li>))}</ol>
@@ -94,8 +133,8 @@ export default function NewGigPage() {
             {requirements.length < 8 && <button className={ghostCls} onClick={() => setRequirements([...requirements, ""])}>Add question</button>}
           </div>}
           {step === 4 && <div>
-            <p className="text-sm text-slate-600">Add up to 6 images of your real work. The first image is the cover buyers see.</p>
-            <input type="file" accept="image/*" multiple className="mt-4 block text-sm" onChange={(e) => upload(e.target.files)} />
+            <p className="text-sm text-slate-600">Add up to 6 images of your real work (JPG, PNG or WebP). The first image is the cover buyers see.</p>
+            <input type="file" accept="image/jpeg,image/png,image/webp" multiple className="mt-4 block text-sm" onChange={(e) => upload(e.target.files)} />
             <div className="mt-4 grid grid-cols-3 gap-2">{media.map((m, i) => (
               <div key={m.url} className="relative"><img src={m.url} alt="" className="aspect-[16/10] w-full rounded-xl object-cover" />
                 {i === 0 && <span className="absolute left-2 top-2 rounded-full bg-black/70 px-2 py-0.5 text-xs font-bold text-white">Cover</span>}
