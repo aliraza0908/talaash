@@ -50,5 +50,6 @@ export const config = {
     "/companies/:path*",
     "/talent/:path*",
     "/u/:path*",
+    "/in/:path*",
   ],
 };
